@@ -1,5 +1,5 @@
 import { BENCH_APPS, BenchAppId, resolveSiblingUrl } from './apps';
-import { BENCH_MASCOTS } from './mascots';
+import { BENCH_BRANDS } from './mascots';
 
 export interface SwitcherOptions {
   currentApp: BenchAppId;
@@ -11,38 +11,34 @@ function buildSuiteMenu(opts: SwitcherOptions, closeMenu: () => void): HTMLEleme
   const menu = document.createElement('div');
   menu.className = 'bench-brand-menu';
   menu.setAttribute('role', 'menu');
-  menu.setAttribute('aria-label', 'Brutalbench Studios');
+  menu.setAttribute('aria-label', 'Switch Brutalbench Studio');
 
-  const head = document.createElement('div');
-  head.className = 'bench-brand-menu-head';
-  head.innerHTML = `<span>BRUTALBENCH SUITE</span><span>${BENCH_APPS.length} TOOLS</span>`;
-  menu.appendChild(head);
-
-  for (const app of BENCH_APPS) {
-    const isCurrent = app.id === opts.currentApp;
+  const siblings = BENCH_APPS.filter((a) => a.id !== opts.currentApp);
+  for (const app of siblings) {
     const url = resolveSiblingUrl(app.id);
     const item = document.createElement('a');
-    item.className = `bench-brand-item${isCurrent ? ' active' : ''}`;
-    item.href = isCurrent ? '#' : url;
+    item.className = 'bench-brand-item';
+    item.href = url;
+    item.title = `${app.name} — ${app.tagline}`;
+    item.setAttribute('aria-label', app.name);
     item.setAttribute('role', 'menuitem');
     item.dataset.benchApp = app.id;
 
-    const mascot = BENCH_MASCOTS[app.id] ?? '<span class="bench-menu-fallback">■</span>';
-    item.innerHTML = `
-      <span class="bench-menu-icon">${mascot}</span>
-      <span class="bench-menu-copy">
+    const brand = BENCH_BRANDS[app.id];
+    item.innerHTML = brand
+      ? `
+        <span class="bench-menu-lockup">
+          ${brand.mascot}
+          ${brand.wordmark}
+        </span>
+        <span class="bench-menu-arrow">→</span>
+      `
+      : `
         <span class="bench-menu-name">${app.name}</span>
-        <span class="bench-menu-tag">${app.tagline}</span>
-      </span>
-      <span class="bench-menu-state">${isCurrent ? 'ACTIVE' : '→'}</span>
-    `;
+        <span class="bench-menu-arrow">→</span>
+      `;
 
     item.addEventListener('click', (ev) => {
-      if (isCurrent) {
-        ev.preventDefault();
-        closeMenu();
-        return;
-      }
       if (opts.onNavigate) {
         opts.onNavigate(app.id, url, ev);
       }
@@ -57,7 +53,7 @@ function buildSuiteMenu(opts: SwitcherOptions, closeMenu: () => void): HTMLEleme
 
 /**
  * Upgrades an app's `.brand` element in place into the Brand-Block Suite Launcher
- * (`[ mascot + wordmark ▾ ]`) with a darkroom dropdown listing all BRUTALBENCH tools.
+ * (`[ mascot + wordmark ▾ ]`) with a clean darkroom dropdown of sibling tools.
  */
 export function mountBrandSwitcher(brandEl: HTMLElement, opts: SwitcherOptions): HTMLElement {
   const wrap = document.createElement('div');

@@ -47,7 +47,7 @@
   position: absolute;
   top: calc(100% + 1px);
   left: 0;
-  min-width: 316px;
+  min-width: 100%;
   background: var(--bg-panel);
   border: 1px solid var(--border-bright);
   border-top: none;
@@ -61,30 +61,19 @@
   display: flex;
 }
 
-.bench-brand-menu-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 7px 12px;
-  background: var(--bg-app);
-  border-bottom: 1px solid var(--border-hard);
-  font-family: var(--font-mono);
-  font-size: 9px;
-  font-weight: 700;
-  letter-spacing: 0.12em;
-  color: var(--ink-muted);
-}
-
 .bench-brand-item {
   display: flex;
   align-items: center;
-  gap: 11px;
-  padding: 10px 12px;
+  justify-content: space-between;
+  gap: 14px;
+  height: 48px;
+  padding: 0 12px 0 14px;
   text-decoration: none;
-  color: var(--ink-primary);
+  color: var(--ink-secondary);
   border-bottom: 1px solid var(--border-hard);
   background: transparent;
-  transition: background 0.1s ease;
+  white-space: nowrap;
+  transition: background 0.1s ease, color 0.1s ease, box-shadow 0.1s ease;
 }
 
 .bench-brand-item:last-child {
@@ -93,43 +82,32 @@
 
 .bench-brand-item:hover {
   background: var(--bg-elevated);
-}
-
-.bench-brand-item.active {
-  background: var(--bg-elevated);
-  box-shadow: inset 3px 0 0 var(--accent-signal);
-}
-
-.bench-menu-icon {
-  width: 30px;
-  height: 30px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: var(--bg-app);
-  border: 1px solid var(--border-hard);
   color: var(--ink-primary);
-  flex-shrink: 0;
-  padding: 3px;
+  box-shadow: inset 2px 0 0 var(--accent-signal);
 }
 
-.bench-brand-item.active .bench-menu-icon {
-  border-color: var(--accent-signal);
+.bench-menu-lockup {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  color: inherit;
 }
 
 .bench-menu-mascot {
   display: block;
-  width: 100%;
-  height: 100%;
-  color: var(--ink-primary);
+  height: 30px;
+  width: 30px;
+  object-fit: contain;
+  color: currentColor;
+  flex-shrink: 0;
 }
 
-.bench-menu-copy {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-  flex: 1;
+.bench-menu-wordmark {
+  display: block;
+  height: 17px;
+  width: auto;
+  color: currentColor;
+  flex-shrink: 0;
 }
 
 .bench-menu-name {
@@ -137,31 +115,20 @@
   font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.1em;
-  color: var(--ink-primary);
+  color: inherit;
 }
 
-.bench-menu-tag {
+.bench-menu-arrow {
   font-family: var(--font-mono);
-  font-size: 9px;
-  color: var(--ink-muted);
-  line-height: 1.35;
-}
-
-.bench-menu-state {
-  font-family: var(--font-mono);
-  font-size: 9px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
+  font-size: 11px;
   color: var(--ink-muted);
   flex-shrink: 0;
+  transition: color 0.1s ease, transform 0.1s ease;
 }
 
-.bench-brand-item.active .bench-menu-state {
+.bench-brand-item:hover .bench-menu-arrow {
   color: var(--accent-signal);
-}
-
-.bench-brand-item:hover .bench-menu-state {
-  color: var(--ink-primary);
+  transform: translateX(2px);
 }
 
 /* ==================== ROUND-TRIP RETURN BANNER ==================== */
