@@ -1,57 +1,167 @@
-/* ==================== BRUTALBENCH SHARED STUDIO CHROME ==================== */
+/* ==================== BRUTALBENCH BRAND-BLOCK SUITE LAUNCHER ==================== */
 
-.bench-switcher {
-  display: inline-flex;
+.bench-brand-wrap {
+  position: relative;
+  display: flex;
   align-items: stretch;
   border-right: 1px solid var(--border-hard);
   flex-shrink: 0;
-  background: var(--bg-app);
 }
 
-.bench-switcher-item {
-  display: inline-flex;
+.bench-brand-trigger {
+  display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 0 10px;
+  gap: 10px;
+  padding: 0 12px 0 14px;
   background: transparent;
-  color: var(--ink-muted);
+  color: var(--ink-primary);
   border: none;
-  border-right: 1px solid var(--border-hard);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 0.1s ease;
+}
+
+.bench-brand-trigger:hover,
+.bench-brand-wrap.open .bench-brand-trigger {
+  background: var(--bg-elevated);
+}
+
+.bench-brand-chev {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--ink-muted);
+  margin-left: 2px;
+  transition: transform 0.12s ease, color 0.12s ease;
+}
+
+.bench-brand-trigger:hover .bench-brand-chev,
+.bench-brand-wrap.open .bench-brand-chev {
+  color: var(--accent-signal);
+}
+
+.bench-brand-wrap.open .bench-brand-chev {
+  transform: rotate(180deg);
+}
+
+.bench-brand-menu {
+  position: absolute;
+  top: calc(100% + 1px);
+  left: 0;
+  min-width: 316px;
+  background: var(--bg-panel);
+  border: 1px solid var(--border-bright);
+  border-top: none;
+  box-shadow: var(--popover-shadow);
+  z-index: 95;
+  display: none;
+  flex-direction: column;
+}
+
+.bench-brand-wrap.open .bench-brand-menu {
+  display: flex;
+}
+
+.bench-brand-menu-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 7px 12px;
+  background: var(--bg-app);
+  border-bottom: 1px solid var(--border-hard);
   font-family: var(--font-mono);
   font-size: 9px;
-  font-weight: 600;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  color: var(--ink-muted);
+}
+
+.bench-brand-item {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 10px 12px;
   text-decoration: none;
-  cursor: pointer;
-  white-space: nowrap;
-  transition: background 0.1s ease, color 0.1s ease;
+  color: var(--ink-primary);
+  border-bottom: 1px solid var(--border-hard);
+  background: transparent;
+  transition: background 0.1s ease;
 }
 
-.bench-switcher-item:last-child {
-  border-right: none;
+.bench-brand-item:last-child {
+  border-bottom: none;
 }
 
-.bench-switcher-item:hover {
+.bench-brand-item:hover {
   background: var(--bg-elevated);
+}
+
+.bench-brand-item.active {
+  background: var(--bg-elevated);
+  box-shadow: inset 3px 0 0 var(--accent-signal);
+}
+
+.bench-menu-icon {
+  width: 30px;
+  height: 30px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--bg-app);
+  border: 1px solid var(--border-hard);
+  color: var(--ink-primary);
+  flex-shrink: 0;
+  padding: 3px;
+}
+
+.bench-brand-item.active .bench-menu-icon {
+  border-color: var(--accent-signal);
+}
+
+.bench-menu-mascot {
+  display: block;
+  width: 100%;
+  height: 100%;
   color: var(--ink-primary);
 }
 
-.bench-switcher-item.active {
-  background: var(--bg-elevated);
-  color: var(--ink-primary);
-  box-shadow: inset 0 -2px 0 var(--accent-signal);
+.bench-menu-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
 }
 
-.bench-switcher-dot {
-  width: 5px;
-  height: 5px;
-  background: var(--ink-muted);
+.bench-menu-name {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  color: var(--ink-primary);
+}
+
+.bench-menu-tag {
+  font-family: var(--font-mono);
+  font-size: 9px;
+  color: var(--ink-muted);
+  line-height: 1.35;
+}
+
+.bench-menu-state {
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--ink-muted);
   flex-shrink: 0;
 }
 
-.bench-switcher-item.active .bench-switcher-dot {
-  background: var(--accent-signal);
+.bench-brand-item.active .bench-menu-state {
+  color: var(--accent-signal);
+}
+
+.bench-brand-item:hover .bench-menu-state {
+  color: var(--ink-primary);
 }
 
 /* ==================== ROUND-TRIP RETURN BANNER ==================== */
