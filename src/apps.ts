@@ -1,4 +1,4 @@
-export type BenchAppId = 'mimeographist' | 'tesselator' | 'bricoleur' | (string & {});
+export type BenchAppId = 'mimeographist' | 'tesselator' | 'bricoleur' | 'geometer' | (string & {});
 
 export type BenchAssetKind = 'texture-recipe' | 'cover-preview' | 'plate-image';
 
@@ -36,6 +36,14 @@ export const BENCH_APPS: BenchAppEntry[] = [
     tagline: 'Archival foraging, inspiration board & brutalist plate lab',
     basePath: '../bricoleur/',
     acceptsKinds: ['texture-recipe', 'plate-image'],
+  },
+  {
+    id: 'geometer',
+    name: 'GEOMETER',
+    shortLabel: 'GEOM',
+    tagline: 'Parametric brutalist SVG wireframes, globes, signals & emblems',
+    basePath: '../geometer/',
+    acceptsKinds: ['plate-image'],
   },
 ];
 

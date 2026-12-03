@@ -11,6 +11,7 @@ const mounts = {
   '/mimeographist': path.join(rootDir, 'mimeographist', 'dist'),
   '/tesselator': path.join(rootDir, 'tesselator', 'dist'),
   '/bricoleur': path.join(rootDir, 'bricoleur', 'dist'),
+  '/geometer': path.join(rootDir, 'geometer', 'dist'),
 };
 
 const MIME = {
@@ -44,7 +45,8 @@ a:hover{background:#2f9a93;color:#081211;border-color:#2f9a93}</style></head>
 <p>Both studios share <code>http://localhost:${port}</code> (IndexedDB + BroadcastChannel + theme sync).</p>
 <a href="/mimeographist/">OPEN MIMEOGRAPHIST →</a>
 <a href="/tesselator/">OPEN TESSELATOR →</a>
-<a href="/bricoleur/">OPEN BRICOLEUR →</a></body></html>`);
+<a href="/bricoleur/">OPEN BRICOLEUR →</a>
+<a href="/geometer/">OPEN GEOMETER →</a></body></html>`);
     return;
   }
 
@@ -87,4 +89,5 @@ server.listen(port, () => {
   console.log(`  MIMEOGRAPHIST -> http://localhost:${port}/mimeographist/`);
   console.log(`  TESSELATOR    -> http://localhost:${port}/tesselator/`);
   console.log(`  BRICOLEUR     -> http://localhost:${port}/bricoleur/`);
+  console.log(`  GEOMETER      -> http://localhost:${port}/geometer/`);
 });

@@ -31,7 +31,7 @@ const MAP = {
   },
 };
 
-for (const repo of ['mimeographist', 'tesselator', 'bricoleur']) {
+for (const repo of ['mimeographist', 'tesselator', 'bricoleur', 'geometer']) {
   const pkgPath = path.join(scratchRoot, repo, 'package.json');
   if (!fs.existsSync(pkgPath)) continue;
   const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8'));
