@@ -1,0 +1,32 @@
+{
+  "name": "brutalbench",
+  "version": "0.1.0",
+  "description": "Shared zero-dependency brutalist UI tokens, studio chrome, print contracts, and same-origin Transfer Bus for CoiledLamb print studios.",
+  "type": "module",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/CoiledLamb/brutalbench.git"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit"
+  },
+  "exports": {
+    "./tokens.css": "./src/tokens.css",
+    "./shell.css": "./src/shell.css",
+    "./apps": "./src/apps.ts",
+    "./bus": "./src/bus.ts",
+    "./theme": "./src/theme.ts",
+    "./switcher": "./src/switcher.ts",
+    "./viewport": "./src/viewport.ts",
+    "./shortcuts": "./src/shortcuts.ts",
+    "./toast": "./src/toast.ts",
+    "./formats": "./src/formats.ts",
+    "./palettes": "./src/palettes.ts",
+    "./io": "./src/io.ts",
+    ".": "./src/index.ts"
+  },
+  "devDependencies": {
+    "typescript": "^5.7.3"
+  }
+}
