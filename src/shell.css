@@ -190,7 +190,7 @@
 .bench-toast-host {
   position: fixed;
   bottom: 46px;
-  left: 50%;
+  left: calc((100% - var(--inspector-w, 344px)) / 2);
   transform: translateX(-50%);
   z-index: 90;
   display: flex;
