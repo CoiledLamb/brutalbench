@@ -1,4 +1,4 @@
-export type BenchAppId = 'mimeographist' | 'bricoleur' | (string & {});
+export type BenchAppId = 'mimeographist' | 'tesselator' | 'bricoleur' | (string & {});
 
 export type BenchAssetKind = 'texture-recipe' | 'cover-preview' | 'plate-image';
 
@@ -17,15 +17,23 @@ export const BENCH_APPS: BenchAppEntry[] = [
     id: 'mimeographist',
     name: 'MIMEOGRAPHIST',
     shortLabel: 'MIMEO',
-    tagline: 'Procedural analog print & SVG texture studio',
+    tagline: 'Procedural analog print, 1-bit dithering & SVG texture studio',
     basePath: '../mimeographist/',
     acceptsKinds: ['cover-preview', 'plate-image', 'texture-recipe'],
+  },
+  {
+    id: 'tesselator',
+    name: 'TESSELATOR',
+    shortLabel: 'TESSEL',
+    tagline: 'Cellular brutalist grids, typography, primitives & color composer',
+    basePath: '../tesselator/',
+    acceptsKinds: ['plate-image', 'texture-recipe'],
   },
   {
     id: 'bricoleur',
     name: 'BRICOLEUR',
     shortLabel: 'BRICO',
-    tagline: 'Archival & procedural cover, sleeve & poster studio',
+    tagline: 'Archival foraging, inspiration board & brutalist plate lab',
     basePath: '../bricoleur/',
     acceptsKinds: ['texture-recipe', 'plate-image'],
   },

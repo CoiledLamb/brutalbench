@@ -9,6 +9,7 @@ const port = Number(process.env.PORT || 4173);
 
 const mounts = {
   '/mimeographist': path.join(rootDir, 'mimeographist', 'dist'),
+  '/tesselator': path.join(rootDir, 'tesselator', 'dist'),
   '/bricoleur': path.join(rootDir, 'bricoleur', 'dist'),
 };
 
@@ -42,6 +43,7 @@ a:hover{background:#2f9a93;color:#081211;border-color:#2f9a93}</style></head>
 <body><h1>BRUTALBENCH // SAME-ORIGIN LOCAL SUITE</h1>
 <p>Both studios share <code>http://localhost:${port}</code> (IndexedDB + BroadcastChannel + theme sync).</p>
 <a href="/mimeographist/">OPEN MIMEOGRAPHIST →</a>
+<a href="/tesselator/">OPEN TESSELATOR →</a>
 <a href="/bricoleur/">OPEN BRICOLEUR →</a></body></html>`);
     return;
   }
@@ -83,5 +85,6 @@ a:hover{background:#2f9a93;color:#081211;border-color:#2f9a93}</style></head>
 server.listen(port, () => {
   console.log(`BRUTALBENCH same-origin preview running at http://localhost:${port}/`);
   console.log(`  MIMEOGRAPHIST -> http://localhost:${port}/mimeographist/`);
+  console.log(`  TESSELATOR    -> http://localhost:${port}/tesselator/`);
   console.log(`  BRICOLEUR     -> http://localhost:${port}/bricoleur/`);
 });
