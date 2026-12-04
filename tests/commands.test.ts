@@ -10,7 +10,6 @@ import {
   pushBenchEscape,
 } from '../src/commands';
 import { fuzzyScore, rankBenchCommands } from '../src/palette';
-import { mapHundredRabbitsThemeToTokens, parseHundredRabbitsTheme } from '../src/theme';
 
 const key = (k: string, extra: Partial<KeyboardEvent> = {}) =>
   ({ key: k, code: '', ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, ...extra }) as KeyboardEvent;
@@ -109,34 +108,4 @@ test('palette ranking: substrings beat scattered letters, aliases count', () => 
   assert.deepEqual(rankBenchCommands(cmds, 'zen').map((c) => c.id), ['x']);
   assert.deepEqual(rankBenchCommands(cmds, 'svg').map((c) => c.id), ['y']);
   assert.equal(rankBenchCommands(cmds, '').length, 2);
-});
-
-const THEME_SVG = `<svg width="96px" height="64px" xmlns="http://www.w3.org/2000/svg" baseProfile="full" version="1.1">
-  <rect width='96' height='64'  id='background' fill='#E0B1CB'></rect>
-  <circle cx='24' cy='24' r='8' id='f_high' fill='#231F20'></circle>
-  <circle cx='40' cy='24' r='8' id='f_med' fill='#FFFFFF'></circle>
-  <circle cx='56' cy='24' r='8' id='f_low' fill='#BE95C4'></circle>
-  <circle cx='72' cy='24' r='8' id='f_inv' fill='#E0B1CB'></circle>
-  <circle cx='24' cy='40' r='8' id='b_high' fill='#FFFFFF'></circle>
-  <circle cx='40' cy='40' r='8' id='b_med' fill='#5E548E'></circle>
-  <circle cx='56' cy='40' r='8' id='b_low' fill='#BE95C4'></circle>
-  <circle cx='72' cy='40' r='8' id='b_inv' fill='#9F86C0'></circle>
-</svg>`;
-
-test('parses a Hundred Rabbits theme SVG and maps it onto bench tokens', () => {
-  const t = parseHundredRabbitsTheme(THEME_SVG);
-  assert.ok(t);
-  assert.equal(t!.background, '#e0b1cb');
-  assert.equal(t!.b_inv, '#9f86c0');
-  const vars = mapHundredRabbitsThemeToTokens(t!);
-  assert.equal(vars['--ink-primary'], '#231f20');
-  assert.equal(vars['--cta-bg'], '#9f86c0');
-  assert.equal(vars['--accent-warn'], undefined, 'warn keeps the built-in amber');
-});
-
-test('ordinary SVG artwork is not mistaken for a theme', () => {
-  assert.equal(parseHundredRabbitsTheme('<svg><rect id="background" fill="#000"/></svg>'), null);
-  assert.equal(parseHundredRabbitsTheme('not svg at all'), null);
-  const partial = THEME_SVG.replace(/<circle[^>]*id='b_inv'[^>]*><\/circle>/, '');
-  assert.equal(parseHundredRabbitsTheme(partial), null, 'all 9 ids are required');
 });

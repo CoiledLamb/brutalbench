@@ -1,5 +1,3 @@
-import { importBenchThemeFile } from './theme';
-
 export interface BenchToastOptions {
   tone?: 'default' | 'signal' | 'warn';
   durationMs?: number;
@@ -64,35 +62,6 @@ export interface DropzoneOptions {
   title: string;
   subtitle?: string;
   onFiles: (files: FileList) => void;
-  /**
-   * Hundred Rabbits theme SVGs dropped here are applied as the suite theme instead of
-   * being handed to `onFiles` (on by default). Other SVGs pass through untouched.
-   */
-  acceptThemes?: boolean;
-}
-
-/** Splits dropped files into theme SVGs (applied right away) and everything else. */
-async function takeThemeFiles(files: FileList): Promise<File[]> {
-  const rest: File[] = [];
-  for (const file of Array.from(files)) {
-    const maybeSvg = file.type === 'image/svg+xml' || /\.svg$/i.test(file.name);
-    if (maybeSvg && (await importBenchThemeFile(file))) {
-      showBenchToast(`THEME LOADED: ${file.name.replace(/\.svg$/i, '').toUpperCase()}`, { tone: 'signal' });
-      continue;
-    }
-    rest.push(file);
-  }
-  return rest;
-}
-
-function toFileList(files: File[]): FileList | null {
-  try {
-    const dt = new DataTransfer();
-    files.forEach((f) => dt.items.add(f));
-    return dt.files;
-  } catch {
-    return null;
-  }
 }
 
 export function attachDropzoneScrim(target: HTMLElement, opts: DropzoneOptions): () => void {
@@ -135,22 +104,9 @@ export function attachDropzoneScrim(target: HTMLElement, opts: DropzoneOptions):
     if (!hasFiles(ev)) return;
     ev.preventDefault();
     resetScrim();
-    const files = ev.dataTransfer?.files;
-    if (!files || files.length === 0) return;
-    const anySvg = Array.from(files).some((f) => f.type === 'image/svg+xml' || /\.svg$/i.test(f.name));
-    if (opts.acceptThemes === false || !anySvg) {
-      opts.onFiles(files);
-      return;
+    if (ev.dataTransfer?.files && ev.dataTransfer.files.length > 0) {
+      opts.onFiles(ev.dataTransfer.files);
     }
-    void takeThemeFiles(files).then((rest) => {
-      if (rest.length === 0) return;
-      if (rest.length === files.length) {
-        opts.onFiles(files);
-        return;
-      }
-      const list = toFileList(rest);
-      if (list) opts.onFiles(list);
-    });
   };
 
   target.addEventListener('dragenter', onDragEnter);

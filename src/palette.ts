@@ -13,8 +13,7 @@ import {
   setBenchUiHidden,
   toggleBenchUiHidden,
 } from './commands';
-import { clearBenchCustomTheme, hasBenchCustomTheme, importBenchThemeFile, toggleBenchTheme } from './theme';
-import { showBenchToast } from './toast';
+import { toggleBenchTheme } from './theme';
 
 /* ---------- fuzzy matching ---------- */
 
@@ -388,37 +387,6 @@ export function installBenchCommands(opts: BenchCommandsOptions): BenchCommandsH
         aliases: ['theme', 'dark mode', 'light mode'],
         run: () => {
           toggleBenchTheme();
-          opts.onThemeChange?.();
-        },
-      },
-      {
-        id: 'bench.theme.import',
-        label: 'LOAD THEME FILE (.SVG)',
-        group: 'THEME',
-        aliases: ['hundred rabbits', '100r', 'colors', 'import'],
-        run: () => {
-          const picker = document.createElement('input');
-          picker.type = 'file';
-          picker.accept = '.svg,image/svg+xml';
-          picker.addEventListener('change', async () => {
-            const file = picker.files?.[0];
-            if (!file) return;
-            const ok = await importBenchThemeFile(file);
-            showBenchToast(ok ? `THEME LOADED: ${file.name.toUpperCase()}` : 'NOT A THEME FILE', {
-              tone: ok ? 'signal' : 'warn',
-            });
-            opts.onThemeChange?.();
-          });
-          picker.click();
-        },
-      },
-      {
-        id: 'bench.theme.reset',
-        label: 'RESET THEME',
-        group: 'THEME',
-        when: hasBenchCustomTheme,
-        run: () => {
-          clearBenchCustomTheme();
           opts.onThemeChange?.();
         },
       }

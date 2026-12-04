@@ -18,8 +18,8 @@ Shared zero-dependency design tokens, brutalist studio chrome, canonical print f
 - `brutalbench/viewport` — Stage pan, wheel zoom, and 2-finger pinch-zoom controller.
 - `brutalbench/shortcuts` — Typing-safe keyboard shortcut helper.
 - `brutalbench/commands` — One command registry per studio (`createBenchCommandRegistry`) that drives hotkeys, the palette and the key legend from the same `kbd` strings (`'mod+k'`, `'shift+\\'`, `'1'`). Also the escape stack (`pushBenchEscape`) and hide-UI mode (`setBenchUiHidden`).
-- `brutalbench/palette` — `installBenchCommands({ currentApp })`: mod+K command palette, `?` key legend, shift+\ hide UI, ESC unwinds, theme + studio-switch commands. Studios then `registry.register(...)` their own commands.
-- `brutalbench/toast` — Accessible HUD toast (`aria-live="polite"`) and drag-and-drop overlay primitives. The drop scrim applies dropped Hundred Rabbits theme SVGs and passes every other file through.
+- `brutalbench/palette` — `installBenchCommands({ currentApp })`: mod+K command palette, `?` key legend, shift+\ hide UI, ESC unwinds dark/light toggle and studio-switch commands. Studios then `registry.register(...)` their own commands.
+- `brutalbench/toast` — Accessible HUD toast (`aria-live="polite"`) and drag-and-drop overlay primitives.
 - `brutalbench/io` — Blob/text download and clipboard helpers.
 
 ## Keyboard Conventions
@@ -35,10 +35,6 @@ Every studio leaves these keys alone so the suite feels like one tool:
 | `1`–`9` | the studio's generators / presets, in inspector order |
 
 Letters are studio-owned. Register them in the studio's command registry so they show in the palette and legend; the registry warns in the console when two commands share a key.
-
-## Themes
-
-Besides dark/light, studios accept [Hundred Rabbits theme files](https://github.com/hundredrabbits/Themes): an SVG with nine ids (`background`, `f_high` … `b_inv`). Drop one on a studio or use LOAD THEME FILE in the palette; it is saved and every open studio follows. Picking dark or light again drops it.
 
 ## Local Suite Commands
 
