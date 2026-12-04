@@ -10,6 +10,8 @@ export * from './switcher';
 export * from './tray';
 export * from './viewport';
 export * from './shortcuts';
+export * from './commands';
+export * from './command-palette';
 export * from './toast';
 export * from './io';
 export * from './prng';
