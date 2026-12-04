@@ -10,6 +10,7 @@
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
+    "fonts:build": "node scripts/build-fonts.mjs",
     "test": "node --experimental-strip-types --import ./scripts/ts-loader.mjs --test tests/*.test.ts",
     "dev:suite": "node scripts/dev-suite.mjs",
     "preview:suite": "node scripts/preview-suite.mjs",
@@ -20,6 +21,7 @@
   "exports": {
     "./tokens.css": "./src/tokens.css",
     "./shell.css": "./src/shell.css",
+    "./fonts.css": "./src/fonts.css",
     "./apps": "./src/apps.ts",
     "./bus": "./src/bus.ts",
     "./handoff": "./src/handoff.ts",

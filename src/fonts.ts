@@ -195,7 +195,12 @@ function arrayBufferToBase64(buf: ArrayBuffer): string {
   return btoa(bin);
 }
 
-/** Builds self-contained `@font-face` CSS rules for standalone SVG exports. */
+/**
+ * Builds `@font-face` rules for **custom** (user-imported) fonts only.
+ * @deprecated Use `embedBenchFontCss()`, which also embeds the curated fonts. An SVG
+ * rasterized through an image element cannot see the page's web fonts, so curated
+ * families silently fall back to a default face without embedding.
+ */
 export function buildEmbeddedBenchFontCss(usedFamilies: string[]): string {
   const rules: string[] = [];
   for (const { stored } of loadedCustomFonts.values()) {
@@ -219,4 +224,167 @@ export function subscribeBenchFonts(onChange: (fonts: BenchFontEntry[]) => void)
       void hydrateBenchFonts().then(onChange);
     }
   });
+}
+
+/* ==================== SELF-CONTAINED EXPORT EMBEDDING ==================== */
+
+const embeddedSrcCache = new Map<string, Promise<string | null>>();
+
+function primaryFamilyName(family: string): string {
+  return family.split(',')[0].trim().replace(/^['"]|['"]$/g, '').toLowerCase();
+}
+
+/** Parses a CSS `unicode-range` descriptor into inclusive [start, end] code point pairs. */
+function parseUnicodeRange(range: string): Array<[number, number]> {
+  const out: Array<[number, number]> = [];
+  for (const raw of range.split(',')) {
+    const part = raw.trim().replace(/^u\+/i, '');
+    if (!part) continue;
+    if (part.includes('?')) {
+      out.push([parseInt(part.replace(/\?/g, '0'), 16), parseInt(part.replace(/\?/g, 'F'), 16)]);
+    } else if (part.includes('-')) {
+      const [a, b] = part.split('-');
+      out.push([parseInt(a, 16), parseInt(b, 16)]);
+    } else {
+      const cp = parseInt(part, 16);
+      out.push([cp, cp]);
+    }
+  }
+  return out.filter(([a, b]) => Number.isFinite(a) && Number.isFinite(b));
+}
+
+function rangeCoversText(range: string, text: string): boolean {
+  if (!range.trim()) return true;
+  const spans = parseUnicodeRange(range);
+  for (const ch of text) {
+    const cp = ch.codePointAt(0) ?? 0;
+    if (spans.some(([a, b]) => cp >= a && cp <= b)) return true;
+  }
+  return false;
+}
+
+function collectFontFaceRules(): Array<{ rule: CSSFontFaceRule; baseHref: string }> {
+  const found: Array<{ rule: CSSFontFaceRule; baseHref: string }> = [];
+  if (typeof document === 'undefined') return found;
+  const walk = (rules: CSSRuleList | undefined, baseHref: string) => {
+    if (!rules) return;
+    for (const rule of Array.from(rules)) {
+      if (typeof CSSFontFaceRule !== 'undefined' && rule instanceof CSSFontFaceRule) {
+        found.push({ rule, baseHref });
+      } else if (typeof CSSImportRule !== 'undefined' && rule instanceof CSSImportRule) {
+        try {
+          walk(rule.styleSheet?.cssRules, rule.styleSheet?.href || baseHref);
+        } catch {
+          // Cross-origin import: unreadable, skip
+        }
+      } else if ('cssRules' in rule) {
+        walk((rule as CSSGroupingRule).cssRules, baseHref);
+      }
+    }
+  };
+  for (const sheet of Array.from(document.styleSheets)) {
+    try {
+      walk(sheet.cssRules, sheet.href || document.baseURI);
+    } catch {
+      // Cross-origin stylesheet (e.g. a CDN font sheet): unreadable, skip
+    }
+  }
+  return found;
+}
+
+function firstWoffUrl(src: string): string | null {
+  const urls = Array.from(src.matchAll(/url\(\s*(['"]?)(.*?)\1\s*\)/g)).map((m) => m[2]);
+  return urls.find((u) => /\.woff2?(\?|#|$)/i.test(u)) ?? urls[0] ?? null;
+}
+
+async function fetchAsDataUrl(url: string): Promise<string | null> {
+  let pending = embeddedSrcCache.get(url);
+  if (!pending) {
+    pending = (async () => {
+      try {
+        const res = await fetch(url);
+        if (!res.ok) return null;
+        const buf = await res.arrayBuffer();
+        const mime = /\.woff2(\?|#|$)/i.test(url)
+          ? 'font/woff2'
+          : /\.woff(\?|#|$)/i.test(url)
+            ? 'font/woff'
+            : res.headers.get('content-type') || 'font/ttf';
+        return `data:${mime};base64,${arrayBufferToBase64(buf)}`;
+      } catch {
+        return null;
+      }
+    })();
+    embeddedSrcCache.set(url, pending);
+  }
+  return pending;
+}
+
+export interface EmbedBenchFontOptions {
+  /**
+   * The text actually drawn with these fonts. When given, only `@font-face` chunks whose
+   * `unicode-range` covers at least one of its characters are embedded (keeps
+   * DotGothic16's Japanese chunks out of Latin-only exports). Defaults to Latin coverage.
+   */
+  text?: string;
+}
+
+/**
+ * Builds self-contained `@font-face` CSS (fonts inlined as base64 data URLs) for every
+ * family in `usedFamilies`: the self-hosted curated set from `brutalbench/fonts.css` plus
+ * any custom fonts imported through `importBenchFontFiles()`.
+ *
+ * Use it for every SVG export and for every SVG you rasterize through an image element:
+ * an SVG loaded as an image cannot reach the page's web fonts or the network, so
+ * un-embedded families render in a default fallback face.
+ */
+export async function embedBenchFontCss(
+  usedFamilies: string[],
+  opts?: EmbedBenchFontOptions
+): Promise<string> {
+  const wanted = new Set(usedFamilies.map(primaryFamilyName).filter(Boolean));
+  if (wanted.size === 0) return '';
+  const coverageText = opts?.text ?? 'Aa0';
+
+  const rules: string[] = [];
+  const customFamilies = new Set<string>();
+  for (const { stored } of loadedCustomFonts.values()) {
+    const fam = stored.family.toLowerCase();
+    if (!wanted.has(fam)) continue;
+    customFamilies.add(fam);
+    rules.push(
+      `@font-face { font-family: '${stored.family}'; src: url('data:${stored.mimeType};base64,${arrayBufferToBase64(stored.data)}'); font-weight: 100 900; font-style: normal; }`
+    );
+  }
+
+  const jobs: Array<Promise<string | null>> = [];
+  for (const { rule, baseHref } of collectFontFaceRules()) {
+    const family = primaryFamilyName(rule.style.getPropertyValue('font-family'));
+    if (!wanted.has(family) || customFamilies.has(family)) continue;
+    const range = rule.style.getPropertyValue('unicode-range');
+    if (!rangeCoversText(range, coverageText)) continue;
+    const rawUrl = firstWoffUrl(rule.style.getPropertyValue('src'));
+    if (!rawUrl) continue;
+    let absUrl: string;
+    try {
+      absUrl = new URL(rawUrl, baseHref).href;
+    } catch {
+      continue;
+    }
+    const weight = rule.style.getPropertyValue('font-weight') || '400';
+    const style = rule.style.getPropertyValue('font-style') || 'normal';
+    const familyDecl = rule.style.getPropertyValue('font-family');
+    jobs.push(
+      fetchAsDataUrl(absUrl).then((dataUrl) =>
+        dataUrl
+          ? `@font-face { font-family: ${familyDecl}; src: url('${dataUrl}'); font-weight: ${weight}; font-style: ${style};${range ? ` unicode-range: ${range};` : ''} }`
+          : null
+      )
+    );
+  }
+
+  for (const rule of await Promise.all(jobs)) {
+    if (rule) rules.push(rule);
+  }
+  return rules.join('\n');
 }

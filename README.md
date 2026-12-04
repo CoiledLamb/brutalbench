@@ -7,8 +7,9 @@ Shared zero-dependency design tokens, brutalist studio chrome, canonical print f
 - `brutalbench/tokens.css` — Dark/light brutalist color, border, typography, scrollbar, and `:where(*)` `0px`-radius tokens.
 - `brutalbench/shell.css` — Brand-Block Suite Launcher, round-trip return bar, HUD toast, dropzone scrim, and Transfer Tray styles.
 - `brutalbench/apps` — Declarative studio registry (`BENCH_APPS`), `getAcceptingBenchApps()`, and `resolveSiblingUrl()`.
-- `brutalbench/bus` & `brutalbench/handoff` — IndexedDB v2 split `assets` + `asset-blobs` + `fonts` + `palettes` bus, `createStudioBusController()`, cursor pruning, auto-thumbnails, and safe `#bench` consumption.
-- `brutalbench/fonts` — Curated + custom `FontFace` loader, base64 `@font-face` SVG embedder, and live `font-updated` cross-tab sync.
+- `brutalbench/bus` & `brutalbench/handoff` — IndexedDB v2 split `assets` + `asset-blobs` + `fonts` + `palettes` bus, `createStudioBusController()`, cursor pruning, auto-thumbnails, and safe `#bench` consumption. Use `reserveStudioWindow()` at the top of a click handler when you render before `sendToStudio()`, so popup blockers don't eat the new tab.
+- `brutalbench/fonts.css` — Self-hosted curated fonts (8 SIL OFL families as woff2, no Google Fonts request). Import once per studio; licenses live in `src/fonts/`. Regenerate with `npm run fonts:build`.
+- `brutalbench/fonts` — Curated + custom `FontFace` loader, `embedBenchFontCss()` export embedder (inlines curated + custom fonts so SVG exports and SVG→PNG rasters keep their typefaces), and live `font-updated` cross-tab sync.
 - `brutalbench/palettes` — 12 canonical Risograph/ink palettes plus live custom archival palettes (`publishSwatchesAsBenchPalette`, `subscribeBenchPalettes`).
 - `brutalbench/formats` — Canonical physical print & poster formats (`BENCH_FORMATS`).
 - `brutalbench/mascots` — Shared studio mascot & wordmark lockups (`BENCH_BRANDS`, `getBenchBrandLockup`).
