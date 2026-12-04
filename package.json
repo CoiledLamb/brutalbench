@@ -44,6 +44,7 @@
     "./prng": "./src/prng.ts",
     "./zip": "./src/zip.ts",
     "./vectorizer": "./src/vectorizer.ts",
+    "./controls": "./src/controls.ts",
     ".": "./src/index.ts"
   },
   "devDependencies": {
