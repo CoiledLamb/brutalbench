@@ -16,6 +16,14 @@ export interface ViewportControllerOptions {
   padding?: number;
   /** Return false to prevent space/pan drag when another canvas handle owns the pointer */
   canStartPan?: (ev: PointerEvent) => boolean;
+  /**
+   * Where a plain left-drag starts a pan. 'background' (default): only on the
+   * stage backdrop, for studios whose surface uses left-click for its own
+   * tools. 'anywhere': on anything inside the stage, artboard included, for
+   * studios with no left-click tool on the surface. Middle-drag and
+   * space+drag pan everywhere either way; canStartPan still filters.
+   */
+  panOnLeftDrag?: 'background' | 'anywhere';
 }
 
 export interface ViewportController {
@@ -137,8 +145,8 @@ export function createViewportController(opts: ViewportControllerOptions): Viewp
 
     const isMiddle = ev.button === 1;
     const isSpaceLeft = ev.button === 0 && spaceDown;
-    const isStageBg = ev.button === 0 && ev.target === opts.stageEl;
-    if (!isMiddle && !isSpaceLeft && !isStageBg) return;
+    const isLeftPan = ev.button === 0 && (opts.panOnLeftDrag === 'anywhere' || ev.target === opts.stageEl);
+    if (!isMiddle && !isSpaceLeft && !isLeftPan) return;
     if (opts.canStartPan && !opts.canStartPan(ev)) return;
 
     ev.preventDefault();

@@ -553,6 +553,11 @@
   white-space: nowrap;
 }
 
+/* display:inline-block above beats the UA [hidden] rule, so restate it */
+.bench-kbd[hidden] {
+  display: none;
+}
+
 /* ==================== COMMAND PALETTE & KEY LEGEND ==================== */
 .bench-overlay {
   position: fixed;

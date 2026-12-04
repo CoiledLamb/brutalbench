@@ -43,6 +43,7 @@
     "./io": "./src/io.ts",
     "./prng": "./src/prng.ts",
     "./zip": "./src/zip.ts",
+    "./vectorizer": "./src/vectorizer.ts",
     ".": "./src/index.ts"
   },
   "devDependencies": {

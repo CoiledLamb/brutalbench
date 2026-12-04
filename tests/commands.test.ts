@@ -109,3 +109,19 @@ test('palette ranking: substrings beat scattered letters, aliases count', () => 
   assert.deepEqual(rankBenchCommands(cmds, 'svg').map((c) => c.id), ['y']);
   assert.equal(rankBenchCommands(cmds, '').length, 2);
 });
+
+test('palette ranking: no mid-word scatter matches (png vs OPEN GEOMETER)', () => {
+  assert.equal(fuzzyScore('png', 'OPEN GEOMETER'), 0);
+  assert.ok(fuzzyScore('png', 'EXPORT PNG') > 0);
+  // word-start initials and contiguous runs still match
+  assert.ok(fuzzyScore('ep', 'EXPORT PNG') > 0);
+  assert.ok(fuzzyScore('exp png', 'EXPORT PNG') > 0);
+  assert.ok(fuzzyScore('og', 'OPEN GEOMETER') > 0);
+  assert.ok(fuzzyScore('opgeo', 'OPEN GEOMETER') > 0);
+  const cmds = [
+    { id: 'geo', label: 'OPEN GEOMETER', run: () => {} },
+    { id: 'png', label: 'EXPORT PNG', run: () => {} },
+    { id: 'svg', label: 'EXPORT SVG', run: () => {} },
+  ];
+  assert.deepEqual(rankBenchCommands(cmds, 'png').map((c) => c.id), ['png']);
+});
