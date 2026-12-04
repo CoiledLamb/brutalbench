@@ -42,12 +42,13 @@
   --border-bright: #9b9485;
   --ink-primary: #141311;
   --ink-secondary: #4a4740;
-  --ink-muted: #6e6a60;
+  /* muted ink + accents darkened to clear WCAG AA 4.5:1 on both --bg-app and --bg-panel */
+  --ink-muted: #68645b;
   --accent-paper: #141311;
   --accent-paper-hover: #000000;
   --accent-void: #f5f2ea;
-  --accent-signal: #1b7f78;
-  --accent-warn: #a4681c;
+  --accent-signal: #18716a;
+  --accent-warn: #8d5a18;
   --cta-bg: #18736d;
   --cta-bg-hover: #125d58;
   --cta-fg: #f5f2ea;
