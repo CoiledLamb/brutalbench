@@ -51,6 +51,8 @@ export function mountBenchTransferTray(
 
   let items: BenchAssetMeta[] = [];
   let destroyed = false;
+  let clearArmed = false;
+  let clearArmTimer: number | undefined;
 
   const root = document.createElement('div');
   root.className = 'bench-tray';
@@ -71,9 +73,24 @@ export function mountBenchTransferTray(
       const clearBtn = document.createElement('button');
       clearBtn.type = 'button';
       clearBtn.className = 'bench-tray-clear';
-      clearBtn.textContent = 'CLEAR';
-      clearBtn.title = 'Clear all assets from the shared Transfer Bus';
+      clearBtn.textContent = clearArmed ? 'CONFIRM CLEAR' : 'CLEAR';
+      clearBtn.classList.toggle('armed', clearArmed);
+      clearBtn.title = 'Clear all assets from the shared Transfer Bus (every studio)';
       clearBtn.addEventListener('click', () => {
+        // Two-step: the bus is shared by every open studio, so one stray click must not wipe it
+        if (!clearArmed) {
+          clearArmed = true;
+          window.clearTimeout(clearArmTimer);
+          clearArmTimer = window.setTimeout(() => {
+            clearArmed = false;
+            render();
+          }, 3000);
+          render();
+          root.querySelector<HTMLButtonElement>('.bench-tray-clear')?.focus();
+          return;
+        }
+        clearArmed = false;
+        window.clearTimeout(clearArmTimer);
         void clearBenchAssets().then(() => refresh());
       });
       head.appendChild(clearBtn);
@@ -125,9 +142,15 @@ export function mountBenchTransferTray(
       useBtn.type = 'button';
       useBtn.className = 'bench-tray-use';
       useBtn.textContent = useLabel;
+      useBtn.setAttribute('aria-label', `${useLabel} ${meta.label}`);
       useBtn.addEventListener('click', () => {
         void getBenchAsset(meta.id).then((full) => {
-          if (full) void opts.onSelectAsset(full);
+          if (full) {
+            void opts.onSelectAsset(full);
+          } else {
+            // Expired or cleared elsewhere: drop the dead row
+            scheduleRefresh();
+          }
         });
       });
       row.appendChild(useBtn);
@@ -137,6 +160,7 @@ export function mountBenchTransferTray(
       delBtn.className = 'bench-tray-del';
       delBtn.textContent = '×';
       delBtn.title = 'Remove from Transfer Bus';
+      delBtn.setAttribute('aria-label', `Remove ${meta.label} from Transfer Bus`);
       delBtn.addEventListener('click', () => {
         void deleteBenchAsset(meta.id).then(() => refresh());
       });
@@ -157,13 +181,24 @@ export function mountBenchTransferTray(
     render();
   };
 
+  // Coalesce bursts (e.g. a prune deleting several assets) into one IndexedDB read
+  let refreshQueued = false;
+  const scheduleRefresh = () => {
+    if (refreshQueued) return;
+    refreshQueued = true;
+    window.setTimeout(() => {
+      refreshQueued = false;
+      void refresh();
+    }, 30);
+  };
+
   const unsub = subscribeBenchEvents((ev) => {
     if (
       ev.type === 'asset-pushed' ||
       ev.type === 'asset-deleted' ||
       ev.type === 'assets-cleared'
     ) {
-      void refresh();
+      scheduleRefresh();
     }
   });
 
@@ -174,6 +209,7 @@ export function mountBenchTransferTray(
     getCount: () => items.length,
     destroy: () => {
       destroyed = true;
+      window.clearTimeout(clearArmTimer);
       unsub();
       root.remove();
     },

@@ -170,7 +170,22 @@ function getChannel(): BroadcastChannel | null {
   return sharedChannel;
 }
 
+/** Same-tab subscribers: BroadcastChannel never echoes a message back to its sender. */
+const localListeners = new Set<(ev: BenchBusEvent) => void>();
+
+function dispatchLocal(ev: BenchBusEvent): void {
+  const { fallbackMeta: _m, fallbackBytes: _b, fallbackMime: _t, ...slim } = ev;
+  for (const fn of Array.from(localListeners)) {
+    try {
+      fn(slim);
+    } catch {
+      // A throwing subscriber must not break the others
+    }
+  }
+}
+
 function broadcastEvent(ev: BenchBusEvent): void {
+  queueMicrotask(() => dispatchLocal(ev));
   try {
     getChannel()?.postMessage(ev);
   } catch {
@@ -206,6 +221,7 @@ export async function resetBenchBusConnection(): Promise<void> {
     channelFallbackInstalled = false;
   }
   memoryFallbackAssets.clear();
+  localListeners.clear();
 }
 
 function openBenchDb(): Promise<IDBDatabase | null> {
@@ -296,6 +312,7 @@ async function pruneOldAssets(db: IDBDatabase): Promise<void> {
     const assetsStore = tx.objectStore(ASSETS_STORE);
     const blobsStore = hasBlobsStore ? tx.objectStore(ASSET_BLOBS_STORE) : null;
     const cutoff = Date.now() - ASSET_TTL_MS;
+    const prunedIds: string[] = [];
 
     if (assetsStore.indexNames.contains('createdAt')) {
       const idx = assetsStore.index('createdAt');
@@ -318,6 +335,7 @@ async function pruneOldAssets(db: IDBDatabase): Promise<void> {
           if (count > MAX_ASSETS || createdAt < cutoff) {
             assetsStore.delete(id);
             blobsStore?.delete(id);
+            prunedIds.push(String(id));
           }
           cursor.continue();
         };
@@ -326,6 +344,13 @@ async function pruneOldAssets(db: IDBDatabase): Promise<void> {
     }
 
     await txComplete(tx);
+
+    // Tell open Transfer Trays so pruned rows don't linger as dead `USE` buttons
+    const now = Date.now();
+    for (const id of prunedIds) {
+      memoryFallbackAssets.delete(id);
+      broadcastEvent({ type: 'asset-deleted', id, timestamp: now });
+    }
   } catch {
     // Non-fatal cleanup error
   }
@@ -688,16 +713,23 @@ export async function clearBenchAssets(): Promise<void> {
   broadcastEvent({ type: 'assets-cleared', timestamp: Date.now() });
 }
 
+/**
+ * Subscribes to bus events from sibling tabs (via BroadcastChannel) and from this tab
+ * (so a studio's own Transfer Tray refreshes after its own push, delete, or prune).
+ */
 export function subscribeBenchEvents(handler: (ev: BenchBusEvent) => void): () => void {
+  localListeners.add(handler);
   const ch = getChannel();
-  if (!ch) return () => {};
   const listener = (msg: MessageEvent<BenchBusEvent>) => {
     if (msg.data && typeof msg.data === 'object' && 'type' in msg.data) {
       handler(msg.data);
     }
   };
-  ch.addEventListener('message', listener);
-  return () => ch.removeEventListener('message', listener);
+  ch?.addEventListener('message', listener);
+  return () => {
+    localListeners.delete(handler);
+    ch?.removeEventListener('message', listener);
+  };
 }
 
 function safeDecodeUriComponent(raw: string): string {

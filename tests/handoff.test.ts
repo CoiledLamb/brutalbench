@@ -1,0 +1,141 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  type BenchBusEvent,
+  createStudioBusController,
+  deleteBenchAsset,
+  putBenchAsset,
+  resetBenchBusConnection,
+  subscribeBenchEvents,
+} from '../src/bus';
+
+type G = Record<string, unknown>;
+
+function makeWindow(overrides: Partial<Record<string, unknown>> = {}) {
+  const store = new Map<string, string>();
+  return {
+    name: '',
+    opener: null,
+    location: {
+      href: 'http://localhost:5170/bricoleur/',
+      protocol: 'http:',
+      hostname: 'localhost',
+      port: '5170',
+      origin: 'http://localhost:5170',
+      pathname: '/bricoleur/',
+      search: '',
+      hash: '',
+    },
+    history: { replaceState: () => {} },
+    localStorage: { getItem: () => null, setItem: () => {} },
+    sessionStorage: {
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => void store.set(k, v),
+    },
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    open: () => null,
+    ...overrides,
+  };
+}
+
+test('same-tab subscribers receive this tab\'s own push and delete events', async (t) => {
+  const prevIdb = (globalThis as G).indexedDB;
+  (globalThis as G).indexedDB = undefined;
+  t.after(async () => {
+    await resetBenchBusConnection();
+    (globalThis as G).indexedDB = prevIdb;
+  });
+  await resetBenchBusConnection();
+
+  const seen: BenchBusEvent['type'][] = [];
+  const unsub = subscribeBenchEvents((ev) => seen.push(ev.type));
+  t.after(unsub);
+
+  const asset = await putBenchAsset({ kind: 'plate-image', fromApp: 'geometer', label: 'LOCAL' });
+  await deleteBenchAsset(asset.id);
+  await new Promise((r) => setTimeout(r, 10));
+
+  assert.deepEqual(seen, ['asset-pushed', 'asset-deleted']);
+});
+
+test('sendToStudio claims the target tab before awaiting the bus write (popup blockers)', async (t) => {
+  const prevIdb = (globalThis as G).indexedDB;
+  const prevWin = (globalThis as G).window;
+  (globalThis as G).indexedDB = undefined;
+  t.after(async () => {
+    await resetBenchBusConnection();
+    (globalThis as G).indexedDB = prevIdb;
+    (globalThis as G).window = prevWin;
+  });
+  await resetBenchBusConnection();
+
+  const order: string[] = [];
+  let replacedWith = '';
+  const blankTab = {
+    closed: false,
+    location: {
+      href: 'about:blank',
+      replace: (url: string) => {
+        replacedWith = url;
+      },
+    },
+    focus: () => {},
+    close: () => {},
+  };
+  (globalThis as G).window = makeWindow({
+    open: (_url: string, target?: string) => {
+      order.push(`open:${target}`);
+      return blankTab;
+    },
+  });
+
+  const unsub = subscribeBenchEvents((ev) => {
+    if (ev.type === 'asset-pushed') order.push('pushed');
+  });
+  t.after(unsub);
+
+  const ctrl = createStudioBusController({ appId: 'bricoleur' });
+  t.after(() => ctrl.destroy());
+
+  const pending = ctrl.sendToStudio('mimeographist', { kind: 'plate-image', label: 'PLATE' });
+  // window.open must already have happened synchronously, inside the click
+  assert.deepEqual(order, ['open:brutalbench-mimeographist']);
+
+  const res = await pending;
+  await new Promise((r) => setTimeout(r, 5));
+  assert.equal(res.opened, true);
+  assert.equal(res.reusedExistingTab, false);
+  assert.ok(replacedWith.includes(`bench=${res.asset.id}`), 'blank tab navigated to the asset URL');
+  assert.equal(order[0], 'open:brutalbench-mimeographist');
+  assert.ok(order.includes('pushed'));
+});
+
+test('controller session id survives a reload of the same tab but not a fresh navigation', async (t) => {
+  const prevWin = (globalThis as G).window;
+  const perf = globalThis.performance as unknown as G;
+  const prevGetEntries = perf.getEntriesByType;
+  t.after(() => {
+    (globalThis as G).window = prevWin;
+    perf.getEntriesByType = prevGetEntries;
+  });
+
+  const win = makeWindow();
+  (globalThis as G).window = win;
+
+  let navType = 'navigate';
+  perf.getEntriesByType = (kind: string) => (kind === 'navigation' ? [{ type: navType }] : []);
+
+  const first = createStudioBusController({ appId: 'mimeographist' });
+  first.destroy();
+
+  navType = 'reload';
+  const reloaded = createStudioBusController({ appId: 'mimeographist' });
+  reloaded.destroy();
+  assert.equal(reloaded.sessionId, first.sessionId, 'reload keeps the session id');
+
+  navType = 'navigate';
+  const fresh = createStudioBusController({ appId: 'mimeographist' });
+  fresh.destroy();
+  assert.notEqual(fresh.sessionId, first.sessionId, 'new navigation gets a new session id');
+});

@@ -328,6 +328,11 @@
   background: var(--bg-hover);
 }
 
+.bench-tray-clear.armed {
+  color: var(--accent-warn);
+  border-color: var(--accent-warn);
+}
+
 .bench-tray-empty {
   padding: 10px;
   border: 1px dashed var(--border-hard);

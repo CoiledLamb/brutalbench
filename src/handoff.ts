@@ -25,6 +25,13 @@ export interface StudioBusSendOptions {
   expectReturn?: boolean;
   /** Additional hash parameters to include on the fallback URL (e.g. `tex`). */
   extraHashParams?: Record<string, string | undefined>;
+  /**
+   * A tab already claimed with `reserveStudioWindow()` at the top of the click handler.
+   * Pass this whenever you render/export (any `await`) before calling `sendToStudio`,
+   * otherwise browsers may block the tab from opening. Call
+   * `cancelReservedStudioWindow()` yourself if your render fails before sending.
+   */
+  reservedWindow?: ReservedStudioWindow;
 }
 
 export interface StudioBusSendResult {
@@ -106,69 +113,127 @@ function isSameOriginUrl(targetUrl: string): boolean {
   }
 }
 
+export interface ReservedStudioWindow {
+  win: Window | null;
+  /** True when the reservation created a fresh `about:blank` tab we may close or navigate freely. */
+  freshBlank: boolean;
+  windowName: string;
+}
+
+/**
+ * Synchronously claims a tab for a sibling studio while the click's user activation is
+ * still valid: returns the already-open named studio tab, or opens a blank placeholder.
+ * Call this BEFORE any `await` in a click handler, then finish with
+ * `settleReservedStudioWindow()` once the asset is on the bus. Browsers (Safari most
+ * strictly) block `window.open` that runs after async work such as IndexedDB writes.
+ */
+export function reserveStudioWindow(
+  targetApp: BenchAppId,
+  explicitWindowName?: string
+): ReservedStudioWindow {
+  const windowName = explicitWindowName || getStudioWindowName(targetApp);
+  if (typeof window === 'undefined') return { win: null, freshBlank: false, windowName };
+  try {
+    if (window.name === windowName) {
+      // Sending to another instance of our own studio: never hijack this tab
+      return { win: window.open('about:blank', '_blank'), freshBlank: true, windowName };
+    }
+    const probe = window.open('', windowName);
+    if (!probe || probe === window || probe.closed) {
+      return { win: null, freshBlank: false, windowName };
+    }
+    let freshBlank = false;
+    try {
+      const href = probe.location.href;
+      freshBlank = href === 'about:blank' || href === '';
+    } catch {
+      // Cross-origin tab (e.g. standalone dev ports): treat as an existing studio tab
+    }
+    return { win: probe, freshBlank, windowName };
+  } catch {
+    return { win: null, freshBlank: false, windowName };
+  }
+}
+
+/** Closes a placeholder tab from `reserveStudioWindow()` when the send is aborted. */
+export function cancelReservedStudioWindow(reserved: ReservedStudioWindow | null): void {
+  if (!reserved?.freshBlank) return;
+  try {
+    reserved.win?.close();
+  } catch {
+    // Ignore close restrictions
+  }
+}
+
+/**
+ * Navigates or focuses a reserved studio tab. An existing tab already showing the target
+ * studio is only focused (no reload), since live assets arrive via BroadcastChannel.
+ */
+export function settleReservedStudioWindow(
+  reserved: ReservedStudioWindow,
+  targetUrl: string
+): { opened: boolean; reusedExistingTab: boolean } {
+  if (typeof window === 'undefined') return { opened: false, reusedExistingTab: false };
+  const { win, freshBlank, windowName } = reserved;
+
+  const focusSafely = (w: Window | null) => {
+    try {
+      w?.focus();
+    } catch {
+      // Ignore focus restrictions
+    }
+  };
+
+  if (!win || win.closed) {
+    // Reservation failed (likely a popup blocker): last-chance direct open
+    const opened = window.open(targetUrl, windowName);
+    focusSafely(opened);
+    return { opened: Boolean(opened), reusedExistingTab: false };
+  }
+
+  try {
+    if (freshBlank) {
+      win.location.replace(targetUrl);
+      focusSafely(win);
+      return { opened: true, reusedExistingTab: false };
+    }
+    if (isSameOriginUrl(targetUrl)) {
+      const targetResolved = new URL(targetUrl, window.location.href);
+      const probeResolved = new URL(win.location.href, window.location.href);
+      if (probeResolved.pathname === targetResolved.pathname) {
+        focusSafely(win);
+        return { opened: true, reusedExistingTab: true };
+      }
+    }
+    win.location.href = targetUrl;
+    focusSafely(win);
+    return { opened: true, reusedExistingTab: false };
+  } catch {
+    try {
+      win.location.href = targetUrl;
+      focusSafely(win);
+      return { opened: true, reusedExistingTab: false };
+    } catch {
+      return { opened: false, reusedExistingTab: false };
+    }
+  }
+}
+
 /**
  * Opens a sibling studio tab or focuses an already-open tab with the same `window.name`
  * without reloading its document (since live assets already arrive via BroadcastChannel).
+ * Must be called synchronously inside a user gesture; for async flows use
+ * `reserveStudioWindow()` + `settleReservedStudioWindow()`.
  */
 export function openOrFocusStudioWindow(
   targetApp: BenchAppId,
   targetUrl: string,
   explicitWindowName?: string
 ): { opened: boolean; reusedExistingTab: boolean } {
-  if (typeof window === 'undefined') {
-    return { opened: false, reusedExistingTab: false };
-  }
-
-  const winName = explicitWindowName || getStudioWindowName(targetApp);
-
-  if (isSameOriginUrl(targetUrl)) {
-    try {
-      const targetResolved = new URL(targetUrl, window.location.href);
-      if (window.name === winName) {
-        const fallbackWin = window.open(targetUrl, '_blank');
-        try {
-          fallbackWin?.focus();
-        } catch {
-          // Ignore focus restrictions
-        }
-        return { opened: Boolean(fallbackWin), reusedExistingTab: false };
-      }
-
-      const probe = window.open('', winName);
-      if (!probe) {
-        return { opened: false, reusedExistingTab: false };
-      }
-      if (probe !== window && !probe.closed) {
-        const href = probe.location.href;
-        if (href === 'about:blank' || href === '') {
-          probe.location.replace(targetUrl);
-          probe.focus();
-          return { opened: true, reusedExistingTab: false };
-        }
-        const probeResolved = new URL(href, window.location.href);
-        if (probeResolved.pathname === targetResolved.pathname) {
-          probe.focus();
-          return { opened: true, reusedExistingTab: true };
-        }
-        probe.location.href = targetUrl;
-        probe.focus();
-        return { opened: true, reusedExistingTab: false };
-      }
-    } catch {
-      // Fall back to direct window.open if cross-window inspection throws
-    }
-  }
-
-  const opened = window.open(targetUrl, winName);
-  if (opened) {
-    try {
-      opened.focus();
-    } catch {
-      // Ignore focus restrictions
-    }
-    return { opened: true, reusedExistingTab: false };
-  }
-  return { opened: false, reusedExistingTab: false };
+  return settleReservedStudioWindow(
+    reserveStudioWindow(targetApp, explicitWindowName),
+    targetUrl
+  );
 }
 
 function tryFocusNamedOriginWindow(windowName: string): boolean {
@@ -188,10 +253,36 @@ function tryFocusNamedOriginWindow(windowName: string): boolean {
   return false;
 }
 
+/**
+ * Returns a per-tab session id that survives a reload of the same tab, so a
+ * `"← SEND BACK"` addressed to this tab still lands after the user refreshes it.
+ * Only reused on `reload` navigations: tabs opened via `window.open` or duplicated
+ * can inherit a copy of sessionStorage and must not share the id.
+ */
+function resolveTabSessionId(appId: BenchAppId): string {
+  const fresh = createBenchId(appId.slice(0, 4));
+  if (typeof window === 'undefined') return fresh;
+  try {
+    const store = window.sessionStorage;
+    if (!store) return fresh;
+    const key = `brutalbench-session-${appId}`;
+    const nav =
+      typeof performance !== 'undefined' && typeof performance.getEntriesByType === 'function'
+        ? (performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined)
+        : undefined;
+    const prev = store.getItem(key);
+    const id = nav?.type === 'reload' && prev ? prev : fresh;
+    store.setItem(key, id);
+    return id;
+  } catch {
+    return fresh;
+  }
+}
+
 export function createStudioBusController(
   opts: StudioBusControllerOptions
 ): StudioBusController {
-  const sessionId = createBenchId(opts.appId.slice(0, 4));
+  const sessionId = resolveTabSessionId(opts.appId);
   const canonicalWinName = getStudioWindowName(opts.appId);
   let windowName = canonicalWinName;
 
@@ -348,7 +439,14 @@ export function createStudioBusController(
     const openTab = sendOpts?.openTab ?? true;
 
     const originSession = input.replyToSessionId ?? sessionId;
-    const asset = await putBenchAsset({
+    // Claim the target tab before any await so popup blockers still see the click
+    const reserved = openTab
+      ? sendOpts?.reservedWindow ?? reserveStudioWindow(targetApp)
+      : null;
+
+    let asset: BenchAsset;
+    try {
+      asset = await putBenchAsset({
       ...input,
       fromApp: opts.appId,
       toApp: targetApp,
@@ -358,7 +456,11 @@ export function createStudioBusController(
             originWindowName: input.originWindowName ?? windowName,
           }
         : {}),
-    });
+      });
+    } catch (err) {
+      cancelReservedStudioWindow(reserved);
+      throw err;
+    }
 
     // Prevent echoing our own outbound asset if any hash/channel listener sees it
     markSeen(asset.id);
@@ -375,11 +477,11 @@ export function createStudioBusController(
       ...sendOpts?.extraHashParams,
     });
 
-    if (!openTab) {
+    if (!reserved) {
       return { asset, targetUrl, opened: false, reusedExistingTab: false };
     }
 
-    const { opened, reusedExistingTab } = openOrFocusStudioWindow(targetApp, targetUrl);
+    const { opened, reusedExistingTab } = settleReservedStudioWindow(reserved, targetUrl);
     return { asset, targetUrl, opened, reusedExistingTab };
   }
 
@@ -389,6 +491,32 @@ export function createStudioBusController(
   ): Promise<StudioBusReturnResult | null> {
     if (!returnContext) return null;
     const ctx = returnContext;
+    const canonicalOriginName = getStudioWindowName(ctx.fromApp);
+
+    // Focus the origin tab synchronously, before any await, so the click's user
+    // activation still counts (Safari blocks focus/open after async work).
+    let focusedOriginTab = false;
+    let focusedViaOpener = false;
+    if (typeof window !== 'undefined') {
+      const opener = window.opener as Window | null;
+      if (opener && !opener.closed) {
+        try {
+          if (opener.name === ctx.windowName || opener.name === canonicalOriginName) {
+            opener.focus();
+            focusedOriginTab = true;
+            focusedViaOpener = true;
+          }
+        } catch {
+          // Cross-origin opener: fall through to named-window probing
+        }
+      }
+      if (!focusedOriginTab && ctx.windowName) {
+        focusedOriginTab = tryFocusNamedOriginWindow(ctx.windowName);
+      }
+      if (!focusedOriginTab && ctx.windowName !== canonicalOriginName) {
+        focusedOriginTab = tryFocusNamedOriginWindow(canonicalOriginName);
+      }
+    }
 
     const asset = await putBenchAsset({
       ...input,
@@ -406,32 +534,14 @@ export function createStudioBusController(
       ...extraHashParams,
     });
 
-    let focusedOriginTab = false;
-
     if (typeof window !== 'undefined') {
-      if (ctx.windowName) {
-        focusedOriginTab = tryFocusNamedOriginWindow(ctx.windowName);
-      }
-      if (!focusedOriginTab && ctx.windowName !== getStudioWindowName(ctx.fromApp)) {
-        focusedOriginTab = tryFocusNamedOriginWindow(getStudioWindowName(ctx.fromApp));
-      }
-
-      if (window.opener && !window.opener.closed) {
+      if (focusedViaOpener && openedViaHandoff) {
         try {
-          window.opener.focus();
-          focusedOriginTab = true;
+          window.close();
         } catch {
-          // Focus may be restricted
-        }
-        if (openedViaHandoff) {
-          try {
-            window.close();
-          } catch {
-            // Ignore close restriction
-          }
+          // Ignore close restriction
         }
       }
-
       if (!focusedOriginTab) {
         window.location.href = fallbackUrl;
       }
