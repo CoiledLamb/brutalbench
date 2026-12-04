@@ -1,4 +1,4 @@
-import { isEditableTarget } from './shortcuts';
+import { isEditableTarget, isKeyOwnedByFocusedControl } from './shortcuts';
 
 export interface ViewportState {
   zoom: number;
@@ -78,11 +78,25 @@ export function createViewportController(opts: ViewportControllerOptions): Viewp
     state.zoom = nextZoom;
   };
 
+  /**
+   * Design-tool convention: plain scroll / two-finger trackpad swipe pans (shift swaps
+   * to horizontal for vertical-only mouse wheels); ctrl/cmd + wheel and trackpad pinch
+   * (which browsers deliver as ctrl + wheel) zoom around the cursor.
+   */
   const onWheel = (ev: WheelEvent) => {
     ev.preventDefault();
-    const speed = ev.ctrlKey ? 0.0045 : 0.0014;
-    const factor = Math.exp(-ev.deltaY * speed);
-    zoomAroundStagePoint(ev.clientX, ev.clientY, state.zoom * factor);
+    const unit = ev.deltaMode === 1 ? 16 : ev.deltaMode === 2 ? opts.stageEl.clientHeight : 1;
+    const dx = ev.deltaX * unit;
+    const dy = ev.deltaY * unit;
+    if (ev.ctrlKey || ev.metaKey) {
+      const factor = Math.exp(-dy * 0.0045);
+      zoomAroundStagePoint(ev.clientX, ev.clientY, state.zoom * factor);
+    } else if (ev.shiftKey && dx === 0) {
+      state.panX -= dy;
+    } else {
+      state.panX -= dx;
+      state.panY -= dy;
+    }
     apply();
   };
 
@@ -184,7 +198,8 @@ export function createViewportController(opts: ViewportControllerOptions): Viewp
 
   const onKeyDown = (ev: KeyboardEvent) => {
     if (ev.code === 'Space' && !isEditableTarget(ev.target)) {
-      if (!(ev.target instanceof HTMLButtonElement)) {
+      // Let a focused button/checkbox keep its own Space behaviour (still arms panning)
+      if (!isKeyOwnedByFocusedControl(ev)) {
         ev.preventDefault();
       }
       spaceDown = true;

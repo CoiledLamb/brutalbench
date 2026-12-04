@@ -212,7 +212,7 @@ export function mountBenchReturnBar(opts: ReturnBarOptions): HTMLElement {
     <span class="bench-return-tag"></span>
     <span class="bench-return-msg"></span>
     <button type="button" class="bench-return-cta"></button>
-    <button type="button" class="bench-return-dismiss" title="Dismiss">×</button>
+    <button type="button" class="bench-return-dismiss" title="Dismiss" aria-label="Dismiss">×</button>
   `;
   (bar.querySelector('.bench-return-tag') as HTMLElement).textContent = opts.tag;
   (bar.querySelector('.bench-return-msg') as HTMLElement).textContent = opts.message;

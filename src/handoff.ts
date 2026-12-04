@@ -5,6 +5,8 @@ import {
   consumeBenchHashParams,
   createBenchId,
   getBenchAsset,
+  isBenchChannelAvailable,
+  postBenchEvent,
   putBenchAsset,
   subscribeBenchEvents,
 } from './bus';
@@ -25,6 +27,13 @@ export interface StudioBusSendOptions {
   expectReturn?: boolean;
   /** Additional hash parameters to include on the fallback URL (e.g. `tex`). */
   extraHashParams?: Record<string, string | undefined>;
+  /**
+   * A tab already claimed with `reserveStudioWindow()` at the top of the click handler.
+   * Pass this whenever you render/export (any `await`) before calling `sendToStudio`,
+   * otherwise browsers may block the tab from opening. Call
+   * `cancelReservedStudioWindow()` yourself if your render fails before sending.
+   */
+  reservedWindow?: ReservedStudioWindow;
 }
 
 export interface StudioBusSendResult {
@@ -88,6 +97,20 @@ export interface StudioBusController {
 }
 
 const SEEN_IDS_CAP = 64;
+/** How long a `#bench=` tab waits for an asset whose IndexedDB write is still committing. */
+const HASH_ASSET_WAIT_MS = 2500;
+const HASH_ASSET_POLL_MS = 125;
+/** Siblings answer a `studio-hello` within milliseconds; after this, silence means closed. */
+const PRESENCE_GRACE_MS = 1500;
+
+async function getBenchAssetWithRetry(id: string): Promise<BenchAsset | null> {
+  const deadline = Date.now() + HASH_ASSET_WAIT_MS;
+  for (;;) {
+    const asset = await getBenchAsset(id);
+    if (asset || Date.now() >= deadline) return asset;
+    await new Promise((r) => setTimeout(r, HASH_ASSET_POLL_MS));
+  }
+}
 
 export function getStudioWindowName(appId: BenchAppId): string {
   return `brutalbench-${appId}`;
@@ -106,69 +129,127 @@ function isSameOriginUrl(targetUrl: string): boolean {
   }
 }
 
+export interface ReservedStudioWindow {
+  win: Window | null;
+  /** True when the reservation created a fresh `about:blank` tab we may close or navigate freely. */
+  freshBlank: boolean;
+  windowName: string;
+}
+
+/**
+ * Synchronously claims a tab for a sibling studio while the click's user activation is
+ * still valid: returns the already-open named studio tab, or opens a blank placeholder.
+ * Call this BEFORE any `await` in a click handler, then finish with
+ * `settleReservedStudioWindow()` once the asset is on the bus. Browsers (Safari most
+ * strictly) block `window.open` that runs after async work such as IndexedDB writes.
+ */
+export function reserveStudioWindow(
+  targetApp: BenchAppId,
+  explicitWindowName?: string
+): ReservedStudioWindow {
+  const windowName = explicitWindowName || getStudioWindowName(targetApp);
+  if (typeof window === 'undefined') return { win: null, freshBlank: false, windowName };
+  try {
+    if (window.name === windowName) {
+      // Sending to another instance of our own studio: never hijack this tab
+      return { win: window.open('about:blank', '_blank'), freshBlank: true, windowName };
+    }
+    const probe = window.open('', windowName);
+    if (!probe || probe === window || probe.closed) {
+      return { win: null, freshBlank: false, windowName };
+    }
+    let freshBlank = false;
+    try {
+      const href = probe.location.href;
+      freshBlank = href === 'about:blank' || href === '';
+    } catch {
+      // Cross-origin tab (e.g. standalone dev ports): treat as an existing studio tab
+    }
+    return { win: probe, freshBlank, windowName };
+  } catch {
+    return { win: null, freshBlank: false, windowName };
+  }
+}
+
+/** Closes a placeholder tab from `reserveStudioWindow()` when the send is aborted. */
+export function cancelReservedStudioWindow(reserved: ReservedStudioWindow | null): void {
+  if (!reserved?.freshBlank) return;
+  try {
+    reserved.win?.close();
+  } catch {
+    // Ignore close restrictions
+  }
+}
+
+/**
+ * Navigates or focuses a reserved studio tab. An existing tab already showing the target
+ * studio is only focused (no reload), since live assets arrive via BroadcastChannel.
+ */
+export function settleReservedStudioWindow(
+  reserved: ReservedStudioWindow,
+  targetUrl: string
+): { opened: boolean; reusedExistingTab: boolean } {
+  if (typeof window === 'undefined') return { opened: false, reusedExistingTab: false };
+  const { win, freshBlank, windowName } = reserved;
+
+  const focusSafely = (w: Window | null) => {
+    try {
+      w?.focus();
+    } catch {
+      // Ignore focus restrictions
+    }
+  };
+
+  if (!win || win.closed) {
+    // Reservation failed (likely a popup blocker): last-chance direct open
+    const opened = window.open(targetUrl, windowName);
+    focusSafely(opened);
+    return { opened: Boolean(opened), reusedExistingTab: false };
+  }
+
+  try {
+    if (freshBlank) {
+      win.location.replace(targetUrl);
+      focusSafely(win);
+      return { opened: true, reusedExistingTab: false };
+    }
+    if (isSameOriginUrl(targetUrl)) {
+      const targetResolved = new URL(targetUrl, window.location.href);
+      const probeResolved = new URL(win.location.href, window.location.href);
+      if (probeResolved.pathname === targetResolved.pathname) {
+        focusSafely(win);
+        return { opened: true, reusedExistingTab: true };
+      }
+    }
+    win.location.href = targetUrl;
+    focusSafely(win);
+    return { opened: true, reusedExistingTab: false };
+  } catch {
+    try {
+      win.location.href = targetUrl;
+      focusSafely(win);
+      return { opened: true, reusedExistingTab: false };
+    } catch {
+      return { opened: false, reusedExistingTab: false };
+    }
+  }
+}
+
 /**
  * Opens a sibling studio tab or focuses an already-open tab with the same `window.name`
  * without reloading its document (since live assets already arrive via BroadcastChannel).
+ * Must be called synchronously inside a user gesture; for async flows use
+ * `reserveStudioWindow()` + `settleReservedStudioWindow()`.
  */
 export function openOrFocusStudioWindow(
   targetApp: BenchAppId,
   targetUrl: string,
   explicitWindowName?: string
 ): { opened: boolean; reusedExistingTab: boolean } {
-  if (typeof window === 'undefined') {
-    return { opened: false, reusedExistingTab: false };
-  }
-
-  const winName = explicitWindowName || getStudioWindowName(targetApp);
-
-  if (isSameOriginUrl(targetUrl)) {
-    try {
-      const targetResolved = new URL(targetUrl, window.location.href);
-      if (window.name === winName) {
-        const fallbackWin = window.open(targetUrl, '_blank');
-        try {
-          fallbackWin?.focus();
-        } catch {
-          // Ignore focus restrictions
-        }
-        return { opened: Boolean(fallbackWin), reusedExistingTab: false };
-      }
-
-      const probe = window.open('', winName);
-      if (!probe) {
-        return { opened: false, reusedExistingTab: false };
-      }
-      if (probe !== window && !probe.closed) {
-        const href = probe.location.href;
-        if (href === 'about:blank' || href === '') {
-          probe.location.replace(targetUrl);
-          probe.focus();
-          return { opened: true, reusedExistingTab: false };
-        }
-        const probeResolved = new URL(href, window.location.href);
-        if (probeResolved.pathname === targetResolved.pathname) {
-          probe.focus();
-          return { opened: true, reusedExistingTab: true };
-        }
-        probe.location.href = targetUrl;
-        probe.focus();
-        return { opened: true, reusedExistingTab: false };
-      }
-    } catch {
-      // Fall back to direct window.open if cross-window inspection throws
-    }
-  }
-
-  const opened = window.open(targetUrl, winName);
-  if (opened) {
-    try {
-      opened.focus();
-    } catch {
-      // Ignore focus restrictions
-    }
-    return { opened: true, reusedExistingTab: false };
-  }
-  return { opened: false, reusedExistingTab: false };
+  return settleReservedStudioWindow(
+    reserveStudioWindow(targetApp, explicitWindowName),
+    targetUrl
+  );
 }
 
 function tryFocusNamedOriginWindow(windowName: string): boolean {
@@ -188,10 +269,36 @@ function tryFocusNamedOriginWindow(windowName: string): boolean {
   return false;
 }
 
+/**
+ * Returns a per-tab session id that survives a reload of the same tab, so a
+ * `"← SEND BACK"` addressed to this tab still lands after the user refreshes it.
+ * Only reused on `reload` navigations: tabs opened via `window.open` or duplicated
+ * can inherit a copy of sessionStorage and must not share the id.
+ */
+function resolveTabSessionId(appId: BenchAppId): string {
+  const fresh = createBenchId(appId.slice(0, 4));
+  if (typeof window === 'undefined') return fresh;
+  try {
+    const store = window.sessionStorage;
+    if (!store) return fresh;
+    const key = `brutalbench-session-${appId}`;
+    const nav =
+      typeof performance !== 'undefined' && typeof performance.getEntriesByType === 'function'
+        ? (performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined)
+        : undefined;
+    const prev = store.getItem(key);
+    const id = nav?.type === 'reload' && prev ? prev : fresh;
+    store.setItem(key, id);
+    return id;
+  } catch {
+    return fresh;
+  }
+}
+
 export function createStudioBusController(
   opts: StudioBusControllerOptions
 ): StudioBusController {
-  const sessionId = createBenchId(opts.appId.slice(0, 4));
+  const sessionId = resolveTabSessionId(opts.appId);
   const canonicalWinName = getStudioWindowName(opts.appId);
   let windowName = canonicalWinName;
 
@@ -223,6 +330,20 @@ export function createStudioBusController(
   let openedViaHandoff = false;
   let unsubBus: (() => void) | null = null;
   let initialized = false;
+  /** Session ids of studio tabs currently open (learned via presence events). */
+  const liveSessions = new Set<string>();
+  /** Session ids that announced they closed (cleared again if they reload and say hello). */
+  const goneSessions = new Set<string>();
+  let presenceTracked = false;
+  let helloSentAt = 0;
+
+  const sayBye = () =>
+    postBenchEvent({ type: 'studio-bye', sessionId, fromApp: opts.appId }, { onlyIfChannelOpen: true });
+  const sayHello = () => postBenchEvent({ type: 'studio-hello', sessionId, fromApp: opts.appId });
+  const onPageHide = () => sayBye();
+  const onPageShow = (ev: PageTransitionEvent) => {
+    if (ev.persisted) sayHello();
+  };
 
   function markSeen(id: string): boolean {
     if (seenAssetIds.has(id)) return false;
@@ -277,7 +398,8 @@ export function createStudioBusController(
 
     let initialAsset: BenchAsset | null = null;
     if (consumedHash.bench && markSeen(consumedHash.bench)) {
-      initialAsset = await getBenchAsset(consumedHash.bench);
+      // The sender may open this tab before its write commits (see returnToOrigin)
+      initialAsset = await getBenchAssetWithRetry(consumedHash.bench);
       if (initialAsset) {
         const ctx = updateReturnContextFromAsset(initialAsset, consumedHash);
         await opts.onReceiveAsset?.(initialAsset, { via: 'hash', returnContext: ctx });
@@ -303,6 +425,20 @@ export function createStudioBusController(
     const initial = await ingestHashIfPresent();
 
     unsubBus = subscribeBenchEvents((ev) => {
+      if (ev.type === 'studio-hello' || ev.type === 'studio-here' || ev.type === 'studio-bye') {
+        if (!ev.sessionId || ev.sessionId === sessionId) return;
+        if (ev.type === 'studio-bye') {
+          liveSessions.delete(ev.sessionId);
+          goneSessions.add(ev.sessionId);
+        } else {
+          liveSessions.add(ev.sessionId);
+          goneSessions.delete(ev.sessionId);
+          if (ev.type === 'studio-hello') {
+            postBenchEvent({ type: 'studio-here', sessionId, fromApp: opts.appId });
+          }
+        }
+        return;
+      }
       if (ev.type === 'font-updated') {
         opts.onFontsChanged?.(ev);
         return;
@@ -334,7 +470,12 @@ export function createStudioBusController(
 
     if (typeof window !== 'undefined') {
       window.addEventListener('hashchange', onHashChange);
+      window.addEventListener('pagehide', onPageHide);
+      window.addEventListener('pageshow', onPageShow);
     }
+    presenceTracked = isBenchChannelAvailable();
+    sayHello();
+    helloSentAt = Date.now();
 
     return initial;
   }
@@ -348,7 +489,14 @@ export function createStudioBusController(
     const openTab = sendOpts?.openTab ?? true;
 
     const originSession = input.replyToSessionId ?? sessionId;
-    const asset = await putBenchAsset({
+    // Claim the target tab before any await so popup blockers still see the click
+    const reserved = openTab
+      ? sendOpts?.reservedWindow ?? reserveStudioWindow(targetApp)
+      : null;
+
+    let asset: BenchAsset;
+    try {
+      asset = await putBenchAsset({
       ...input,
       fromApp: opts.appId,
       toApp: targetApp,
@@ -358,7 +506,11 @@ export function createStudioBusController(
             originWindowName: input.originWindowName ?? windowName,
           }
         : {}),
-    });
+      });
+    } catch (err) {
+      cancelReservedStudioWindow(reserved);
+      throw err;
+    }
 
     // Prevent echoing our own outbound asset if any hash/channel listener sees it
     markSeen(asset.id);
@@ -375,11 +527,11 @@ export function createStudioBusController(
       ...sendOpts?.extraHashParams,
     });
 
-    if (!openTab) {
+    if (!reserved) {
       return { asset, targetUrl, opened: false, reusedExistingTab: false };
     }
 
-    const { opened, reusedExistingTab } = openOrFocusStudioWindow(targetApp, targetUrl);
+    const { opened, reusedExistingTab } = settleReservedStudioWindow(reserved, targetUrl);
     return { asset, targetUrl, opened, reusedExistingTab };
   }
 
@@ -389,9 +541,70 @@ export function createStudioBusController(
   ): Promise<StudioBusReturnResult | null> {
     if (!returnContext) return null;
     const ctx = returnContext;
+    const canonicalOriginName = getStudioWindowName(ctx.fromApp);
+
+    // Focus the origin tab synchronously, before any await, so the click's user
+    // activation still counts (Safari blocks focus/open after async work).
+    let focusedOriginTab = false;
+    let focusedViaOpener = false;
+    let openedFallbackTab = false;
+    // Pre-assign the id so a fallback URL can be built before awaiting the write
+    const assetId = input.id ?? createBenchId('asset');
+    const buildFallbackUrl = () =>
+      resolveSiblingUrl(ctx.fromApp, {
+        bench: assetId,
+        from: opts.appId,
+        ...(ctx.sessionId ? { session: ctx.sessionId } : {}),
+        ...extraHashParams,
+      });
+    // Presence tells us the origin tab was closed, so skip the named-window probe
+    // (which would flash a blank tab) and open the origin studio fresh instead.
+    // Gone = it said goodbye, or it never answered our hello within PRESENCE_GRACE_MS.
+    const originSession = ctx.sessionId ?? '';
+    const originKnownGone =
+      presenceTracked &&
+      Boolean(originSession) &&
+      (goneSessions.has(originSession) ||
+        (!liveSessions.has(originSession) && Date.now() - helloSentAt > PRESENCE_GRACE_MS));
+
+    if (typeof window !== 'undefined' && originKnownGone) {
+      try {
+        const fresh = window.open(buildFallbackUrl(), '_blank');
+        if (fresh) {
+          openedFallbackTab = true;
+          try {
+            fresh.focus();
+          } catch {
+            // Ignore focus restrictions
+          }
+        }
+      } catch {
+        // Popup blocked: fall back to navigating this tab after the write
+      }
+    } else if (typeof window !== 'undefined') {
+      const opener = window.opener as Window | null;
+      if (opener && !opener.closed) {
+        try {
+          if (opener.name === ctx.windowName || opener.name === canonicalOriginName) {
+            opener.focus();
+            focusedOriginTab = true;
+            focusedViaOpener = true;
+          }
+        } catch {
+          // Cross-origin opener: fall through to named-window probing
+        }
+      }
+      if (!focusedOriginTab && ctx.windowName) {
+        focusedOriginTab = tryFocusNamedOriginWindow(ctx.windowName);
+      }
+      if (!focusedOriginTab && ctx.windowName !== canonicalOriginName) {
+        focusedOriginTab = tryFocusNamedOriginWindow(canonicalOriginName);
+      }
+    }
 
     const asset = await putBenchAsset({
       ...input,
+      id: assetId,
       fromApp: opts.appId,
       toApp: ctx.fromApp,
       ...(ctx.sessionId ? { sessionId: ctx.sessionId } : {}),
@@ -399,40 +612,17 @@ export function createStudioBusController(
 
     markSeen(asset.id);
 
-    const fallbackUrl = resolveSiblingUrl(ctx.fromApp, {
-      bench: asset.id,
-      from: opts.appId,
-      ...(ctx.sessionId ? { session: ctx.sessionId } : {}),
-      ...extraHashParams,
-    });
-
-    let focusedOriginTab = false;
+    const fallbackUrl = buildFallbackUrl();
 
     if (typeof window !== 'undefined') {
-      if (ctx.windowName) {
-        focusedOriginTab = tryFocusNamedOriginWindow(ctx.windowName);
-      }
-      if (!focusedOriginTab && ctx.windowName !== getStudioWindowName(ctx.fromApp)) {
-        focusedOriginTab = tryFocusNamedOriginWindow(getStudioWindowName(ctx.fromApp));
-      }
-
-      if (window.opener && !window.opener.closed) {
+      if (focusedViaOpener && openedViaHandoff) {
         try {
-          window.opener.focus();
-          focusedOriginTab = true;
+          window.close();
         } catch {
-          // Focus may be restricted
-        }
-        if (openedViaHandoff) {
-          try {
-            window.close();
-          } catch {
-            // Ignore close restriction
-          }
+          // Ignore close restriction
         }
       }
-
-      if (!focusedOriginTab) {
+      if (!focusedOriginTab && !openedFallbackTab) {
         window.location.href = fallbackUrl;
       }
     }
@@ -441,15 +631,18 @@ export function createStudioBusController(
       asset,
       targetApp: ctx.fromApp,
       fallbackUrl,
-      focusedOriginTab,
+      focusedOriginTab: focusedOriginTab || openedFallbackTab,
     };
   }
 
   function destroy(): void {
+    if (initialized) sayBye();
     unsubBus?.();
     unsubBus = null;
     if (typeof window !== 'undefined') {
       window.removeEventListener('hashchange', onHashChange);
+      window.removeEventListener('pagehide', onPageHide);
+      window.removeEventListener('pageshow', onPageShow);
     }
   }
 

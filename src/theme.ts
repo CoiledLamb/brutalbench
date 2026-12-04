@@ -3,15 +3,28 @@ export type BenchTheme = 'dark' | 'light';
 const BENCH_THEME_KEY = 'brutalbench-theme';
 const LEGACY_MIMEO_THEME_KEY = 'mimeographist-theme';
 
-export function getBenchTheme(): BenchTheme {
+function getSavedBenchTheme(): BenchTheme | null {
   try {
     const saved =
       window.localStorage.getItem(BENCH_THEME_KEY) ??
       window.localStorage.getItem(LEGACY_MIMEO_THEME_KEY);
-    return saved === 'light' ? 'light' : 'dark';
+    return saved === 'light' || saved === 'dark' ? saved : null;
+  } catch {
+    return null;
+  }
+}
+
+function getSystemBenchTheme(): BenchTheme {
+  try {
+    return window.matchMedia?.('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
   } catch {
     return 'dark';
   }
+}
+
+/** The viewer's saved choice, or their OS light/dark setting until they pick one. */
+export function getBenchTheme(): BenchTheme {
+  return getSavedBenchTheme() ?? getSystemBenchTheme();
 }
 
 export function applyBenchThemeToDom(theme: BenchTheme): void {
@@ -55,11 +68,29 @@ export function initBenchTheme(onChange?: (theme: BenchTheme) => void): () => vo
 
   const onStorage = (e: StorageEvent) => {
     if (e.key !== BENCH_THEME_KEY && e.key !== LEGACY_MIMEO_THEME_KEY) return;
-    const next: BenchTheme = e.newValue === 'light' ? 'light' : 'dark';
+    const next = getBenchTheme();
     applyBenchThemeToDom(next);
     onChange?.(next);
   };
 
+  // Follow OS light/dark switches until the viewer explicitly picks a theme
+  let media: MediaQueryList | null = null;
+  try {
+    media = window.matchMedia?.('(prefers-color-scheme: light)') ?? null;
+  } catch {
+    media = null;
+  }
+  const onSystemChange = () => {
+    if (getSavedBenchTheme()) return;
+    const next = getSystemBenchTheme();
+    applyBenchThemeToDom(next);
+    onChange?.(next);
+  };
+  media?.addEventListener?.('change', onSystemChange);
+
   window.addEventListener('storage', onStorage);
-  return () => window.removeEventListener('storage', onStorage);
+  return () => {
+    window.removeEventListener('storage', onStorage);
+    media?.removeEventListener?.('change', onSystemChange);
+  };
 }
