@@ -9,13 +9,20 @@
     "url": "https://github.com/CoiledLamb/brutalbench.git"
   },
   "scripts": {
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test": "node --experimental-strip-types --import ./scripts/ts-loader.mjs --test tests/*.test.ts",
+    "dev:suite": "node scripts/dev-suite.mjs",
+    "preview:suite": "node scripts/preview-suite.mjs",
+    "deps:link": "node scripts/switch-deps.mjs link",
+    "deps:local": "node scripts/switch-deps.mjs local",
+    "deps:github": "node scripts/switch-deps.mjs github"
   },
   "exports": {
     "./tokens.css": "./src/tokens.css",
     "./shell.css": "./src/shell.css",
     "./apps": "./src/apps.ts",
     "./bus": "./src/bus.ts",
+    "./handoff": "./src/handoff.ts",
     "./theme": "./src/theme.ts",
     "./switcher": "./src/switcher.ts",
     "./viewport": "./src/viewport.ts",
