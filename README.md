@@ -20,6 +20,7 @@ Shared zero-dependency design tokens, brutalist studio chrome, canonical print f
 - `brutalbench/toast` — Accessible HUD toast (`aria-live="polite"`) and drag-and-drop overlay primitives.
 - `brutalbench/io` — Blob/text download and clipboard helpers.
 - `brutalbench/prng` — Seeded randomness for every studio: `PRNG` (Mulberry32), `hashString` (FNV-1a), `Noise2D` (simplex fbm / ridged / worley / curl / domain warp), `randomSeedString(prefix)`. Moved verbatim from mimeographist; `tests/prng.test.ts` pins its output so saved seeds never drift.
+- `brutalbench/zip` — `buildZipBytes(entries, { date? })`: zero-dependency store-only ZIP writer (UTF-8 names, folders via `a/b.svg`), plus `crc32`. Moved from mimeographist so every studio can export packs.
 
 ## Local Suite Commands
 
