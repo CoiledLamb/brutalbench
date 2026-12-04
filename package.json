@@ -34,6 +34,7 @@
     "./shortcuts": "./src/shortcuts.ts",
     "./commands": "./src/commands.ts",
     "./command-palette": "./src/command-palette.ts",
+    "./palette": "./src/command-palette.ts",
     "./toast": "./src/toast.ts",
     "./formats": "./src/formats.ts",
     "./palettes": "./src/palettes.ts",
