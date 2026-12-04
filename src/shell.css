@@ -790,3 +790,243 @@
 .bench-pal-swatch.sel { outline: 2px solid var(--accent-signal); outline-offset: 2px; }
 .bench-pal-status { color: var(--accent-signal); min-height: 16px; }
 .bench-pal-status.warn { color: var(--accent-warn); }
+
+/* ==================== SHARED CONTROLS (brutalbench/controls) ==================== */
+/* Slider: square thumb on a hairline track (from mimeographist). The filled part
+   of the track reads --pct, which bindBenchSlider/createBenchSlider keep in sync. */
+.bench-slider {
+  --pct: 50%;
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 14px;
+  margin: 0;
+  background: transparent;
+  cursor: pointer;
+}
+.bench-slider::-webkit-slider-runnable-track {
+  height: 2px;
+  background: linear-gradient(
+    to right,
+    var(--ink-primary) 0%,
+    var(--ink-primary) var(--pct),
+    var(--border-bright) var(--pct),
+    var(--border-bright) 100%
+  );
+}
+.bench-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 9px;
+  height: 14px;
+  margin-top: -6px;
+  background: var(--accent-paper);
+  border: 1px solid var(--accent-void);
+}
+.bench-slider:hover::-webkit-slider-thumb {
+  background: var(--accent-paper-hover);
+}
+.bench-slider::-moz-range-track {
+  height: 2px;
+  background: var(--border-bright);
+}
+.bench-slider::-moz-range-progress {
+  height: 2px;
+  background: var(--ink-primary);
+}
+.bench-slider::-moz-range-thumb {
+  width: 9px;
+  height: 14px;
+  border-radius: 0;
+  background: var(--accent-paper);
+  border: 1px solid var(--accent-void);
+}
+.bench-slider:hover::-moz-range-thumb {
+  background: var(--accent-paper-hover);
+}
+.bench-slider:focus-visible {
+  outline: 1px solid var(--accent-signal);
+  outline-offset: 2px;
+}
+.bench-slider:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+/* Segmented control: joined cells, active cell gets an underline (from mimeographist .seg-btn). */
+.bench-seg {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  border: 1px solid var(--border-hard);
+  background: var(--bg-app);
+}
+.bench-seg-btn {
+  min-width: 0;
+  padding: 6px 2px;
+  border: none;
+  border-right: 1px solid var(--border-hard);
+  background: transparent;
+  color: var(--ink-secondary);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+  transition: background 0.1s ease, color 0.1s ease;
+}
+.bench-seg-btn:last-child {
+  border-right: none;
+}
+.bench-seg-btn:hover {
+  background: var(--bg-elevated);
+  color: var(--ink-primary);
+}
+.bench-seg-btn[aria-checked='true'] {
+  background: var(--bg-elevated);
+  color: var(--ink-primary);
+  box-shadow: inset 0 -2px 0 var(--ink-primary);
+}
+.bench-seg-btn:focus-visible {
+  outline: 1px solid var(--accent-signal);
+  outline-offset: -2px;
+}
+.bench-seg-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+/* Section header: "01 NAME  badge  [actions] ▾" accordion (from geometer/tesselator).
+   The badge carries the section's state so a closed section still says what it's set to. */
+.bench-section {
+  border-bottom: 1px solid var(--border-hard);
+}
+.bench-section-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px 0 0;
+  background: var(--bg-app);
+  user-select: none;
+}
+.bench-section-toggle {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 0 9px 12px;
+  border: none;
+  background: transparent;
+  color: var(--ink-primary);
+  font-family: var(--font-mono);
+  text-align: left;
+  cursor: pointer;
+}
+.bench-section-toggle:focus-visible {
+  outline: 1px solid var(--accent-signal);
+  outline-offset: -1px;
+}
+.bench-section-num {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  color: var(--ink-muted);
+  font-variant-numeric: tabular-nums;
+}
+.bench-section-title {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.bench-section-badge {
+  min-width: 0;
+  font-size: 9px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--accent-signal);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.bench-section-actions {
+  display: flex;
+  gap: 4px;
+  flex-shrink: 0;
+}
+.bench-section-actions:empty {
+  display: none;
+}
+.bench-section-chev {
+  flex-shrink: 0;
+  font-size: 10px;
+  color: var(--ink-muted);
+  cursor: pointer;
+  transition: transform 0.12s ease;
+}
+.bench-section:not(.is-open) .bench-section-chev {
+  transform: rotate(-90deg);
+}
+.bench-section-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px 12px;
+}
+.bench-section-body[hidden] {
+  display: none;
+}
+
+/* Small header action button (SHUFFLE / RESET), from mimeographist .micro-btn. */
+.bench-micro-btn {
+  padding: 2px 6px;
+  border: 1px solid var(--border-hard);
+  background: var(--bg-app);
+  color: var(--ink-secondary);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.bench-micro-btn:hover {
+  border-color: var(--ink-primary);
+  color: var(--ink-primary);
+}
+.bench-micro-btn:focus-visible {
+  outline: 1px solid var(--accent-signal);
+  outline-offset: 1px;
+}
+
+@media (pointer: coarse) {
+  .bench-slider {
+    height: 26px;
+  }
+  .bench-slider::-webkit-slider-thumb {
+    width: 15px;
+    height: 20px;
+    margin-top: -9px; /* re-centre the taller thumb on the 2px track */
+  }
+  .bench-slider::-moz-range-thumb {
+    width: 15px;
+    height: 20px;
+  }
+  .bench-seg-btn {
+    min-height: 30px;
+  }
+  .bench-section-toggle {
+    padding-top: 12px;
+    padding-bottom: 12px;
+  }
+  .bench-micro-btn {
+    min-height: 28px;
+    padding: 4px 9px;
+  }
+}
