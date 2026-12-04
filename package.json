@@ -35,6 +35,7 @@
     "./palettes": "./src/palettes.ts",
     "./io": "./src/io.ts",
     "./prng": "./src/prng.ts",
+    "./zip": "./src/zip.ts",
     ".": "./src/index.ts"
   },
   "devDependencies": {
