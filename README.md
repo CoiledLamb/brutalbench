@@ -9,7 +9,8 @@ Shared zero-dependency design tokens, brutalist studio chrome, canonical print f
 - `brutalbench/apps` — Declarative studio registry (`BENCH_APPS`), `getAcceptingBenchApps()`, and `resolveSiblingUrl()`.
 - `brutalbench/bus` & `brutalbench/handoff` — IndexedDB v2 split `assets` + `asset-blobs` + `fonts` + `palettes` bus, `createStudioBusController()`, cursor pruning, auto-thumbnails, and safe `#bench` consumption.
 - `brutalbench/fonts` — Curated + custom `FontFace` loader, base64 `@font-face` SVG embedder, and live `font-updated` cross-tab sync.
-- `brutalbench/palettes` — 12 canonical Risograph/ink palettes plus live custom archival palettes (`publishSwatchesAsBenchPalette`, `subscribeBenchPalettes`).
+- `brutalbench/palettes` — 12 built-in palettes plus live custom palettes on the bus (`saveCustomBenchPalette`, `publishSwatchesAsBenchPalette`, `subscribeBenchPalettes`). Since palette v2 a palette is a **ground + a ramp of 2–8 stops + up to 2 spots**; `getBenchPalette()` still returns the old `bg` / `tones` / `spotInk` fields, derived from the ramp.
+- `brutalbench/ramp` — palette v2 helpers. Read palettes through these instead of indexing `tones`: `inkOf`, `tonesOf(p, n)`, `spotOf`, `previewOf`, `invertPalette`, and gradient maps via `rampLut` / `applyRampToPixels` (canvas), `rampSvgFilter` (SVG `feComponentTransfer`), `rampCss` (swatch bars). `'smooth'` blends, `'stripes'` cuts equal hard bands.
 - `brutalbench/formats` — Canonical physical print & poster formats (`BENCH_FORMATS`).
 - `brutalbench/mascots` — Shared studio mascot & wordmark lockups (`BENCH_BRANDS`, `getBenchBrandLockup`).
 - `brutalbench/switcher` — Brand-Block Suite Launcher dropdown & round-trip return banner.

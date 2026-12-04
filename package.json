@@ -33,6 +33,7 @@
     "./toast": "./src/toast.ts",
     "./formats": "./src/formats.ts",
     "./palettes": "./src/palettes.ts",
+    "./ramp": "./src/ramp.ts",
     "./io": "./src/io.ts",
     "./prng": "./src/prng.ts",
     "./zip": "./src/zip.ts",
