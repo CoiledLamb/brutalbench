@@ -41,6 +41,12 @@ export interface StudioBusSendResult {
   targetUrl: string;
   opened: boolean;
   reusedExistingTab: boolean;
+  /**
+   * True when presence showed the target studio already open in another tab, so no tab
+   * was opened or navigated: that tab picks the asset up from the broadcast. Use
+   * `studioSendToast()` for the matching sender message.
+   */
+  deliveredToOpenTab: boolean;
 }
 
 export interface StudioBusReturnResult {
@@ -89,6 +95,14 @@ export interface StudioBusController {
     input: StudioAssetInput,
     opts?: StudioBusSendOptions
   ) => Promise<StudioBusSendResult>;
+  /**
+   * Presence-aware `reserveStudioWindow()`: when the target studio is already open in
+   * another tab it opens nothing (`alreadyOpen: true`). Use this, not the free function,
+   * when you need to reserve before your own awaits.
+   */
+  reserveStudioWindow: (targetApp: BenchAppId) => ReservedStudioWindow;
+  /** True when another tab of `appId` has announced itself and not said goodbye. */
+  isStudioOpen: (appId: BenchAppId) => boolean;
   returnToOrigin: (
     input: StudioAssetInput,
     extraHashParams?: Record<string, string | undefined>
@@ -120,6 +134,15 @@ function resolveAppDisplayName(appId: BenchAppId): string {
   return findBenchApp(appId)?.name ?? appId.toUpperCase();
 }
 
+/**
+ * The suite's sender toast for a send: says so when the target was already open and
+ * got the asset there (no new tab), otherwise points at the tab that opened.
+ */
+export function studioSendToast(targetApp: BenchAppId, res: Pick<StudioBusSendResult, 'deliveredToOpenTab'>): string {
+  const name = resolveAppDisplayName(targetApp);
+  return res.deliveredToOpenTab ? `${name} IS OPEN · IT HAS IT ✓` : `SENT TO ${name} ↗`;
+}
+
 function isSameOriginUrl(targetUrl: string): boolean {
   if (typeof window === 'undefined') return false;
   try {
@@ -134,6 +157,8 @@ export interface ReservedStudioWindow {
   /** True when the reservation created a fresh `about:blank` tab we may close or navigate freely. */
   freshBlank: boolean;
   windowName: string;
+  /** Set by `controller.reserveStudioWindow()` when presence shows the target already open: nothing was opened. */
+  alreadyOpen?: boolean;
 }
 
 /**
@@ -330,8 +355,8 @@ export function createStudioBusController(
   let openedViaHandoff = false;
   let unsubBus: (() => void) | null = null;
   let initialized = false;
-  /** Session ids of studio tabs currently open (learned via presence events). */
-  const liveSessions = new Set<string>();
+  /** Studio tabs currently open, session id → app (learned via presence events). */
+  const liveSessions = new Map<string, BenchAppId>();
   /** Session ids that announced they closed (cleared again if they reload and say hello). */
   const goneSessions = new Set<string>();
   let presenceTracked = false;
@@ -431,7 +456,7 @@ export function createStudioBusController(
           liveSessions.delete(ev.sessionId);
           goneSessions.add(ev.sessionId);
         } else {
-          liveSessions.add(ev.sessionId);
+          if (ev.fromApp) liveSessions.set(ev.sessionId, ev.fromApp);
           goneSessions.delete(ev.sessionId);
           if (ev.type === 'studio-hello') {
             postBenchEvent({ type: 'studio-here', sessionId, fromApp: opts.appId });
@@ -480,6 +505,21 @@ export function createStudioBusController(
     return initial;
   }
 
+  function isStudioOpen(appId: BenchAppId): boolean {
+    if (!presenceTracked) return false;
+    for (const app of liveSessions.values()) if (app === appId) return true;
+    return false;
+  }
+
+  function reserveWindowFor(targetApp: BenchAppId): ReservedStudioWindow {
+    // Another tab of this same studio ignores our broadcasts (fromApp === its appId),
+    // so only skip the tab for a different studio.
+    if (targetApp !== opts.appId && isStudioOpen(targetApp)) {
+      return { win: null, freshBlank: false, windowName: getStudioWindowName(targetApp), alreadyOpen: true };
+    }
+    return reserveStudioWindow(targetApp);
+  }
+
   async function sendToStudio(
     targetApp: BenchAppId,
     input: StudioAssetInput,
@@ -490,8 +530,11 @@ export function createStudioBusController(
 
     const originSession = input.replyToSessionId ?? sessionId;
     // Claim the target tab before any await so popup blockers still see the click
+    // When the target studio is already open in another tab (presence), open nothing:
+    // that tab receives the asset from the broadcast below. Probing for it by window.name
+    // only finds tabs this one opened, so a tab the user opened themselves got a duplicate.
     const reserved = openTab
-      ? sendOpts?.reservedWindow ?? reserveStudioWindow(targetApp)
+      ? sendOpts?.reservedWindow ?? reserveWindowFor(targetApp)
       : null;
 
     let asset: BenchAsset;
@@ -528,11 +571,14 @@ export function createStudioBusController(
     });
 
     if (!reserved) {
-      return { asset, targetUrl, opened: false, reusedExistingTab: false };
+      return { asset, targetUrl, opened: false, reusedExistingTab: false, deliveredToOpenTab: false };
+    }
+    if (reserved.alreadyOpen) {
+      return { asset, targetUrl, opened: false, reusedExistingTab: true, deliveredToOpenTab: true };
     }
 
     const { opened, reusedExistingTab } = settleReservedStudioWindow(reserved, targetUrl);
-    return { asset, targetUrl, opened, reusedExistingTab };
+    return { asset, targetUrl, opened, reusedExistingTab, deliveredToOpenTab: false };
   }
 
   async function returnToOrigin(
@@ -658,6 +704,8 @@ export function createStudioBusController(
       returnContext = null;
     },
     sendToStudio,
+    reserveStudioWindow: reserveWindowFor,
+    isStudioOpen,
     returnToOrigin,
     destroy,
   };
