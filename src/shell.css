@@ -537,3 +537,55 @@
   background: var(--bg-elevated);
   color: var(--accent-signal);
 }
+
+/* ==================== PALETTE PICKER + EDITOR (brutalbench/palette-editor) ==================== */
+
+.bench-pal { position: relative; display: flex; flex-direction: column; gap: 6px; }
+.bench-pal button { font: inherit; color: inherit; cursor: pointer; }
+.bench-pal-current { display: flex; gap: 10px; align-items: center; width: 100%; background: var(--bg-elevated); border: 1px solid var(--border-bright); padding: 7px 8px; text-align: left; color: var(--ink-primary); }
+.bench-pal-current:hover { border-color: var(--ink-muted); }
+.bench-pal-name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 45%; }
+.bench-pal-bar { flex: 1; height: 20px; border: 1px solid var(--border-hard); }
+.bench-pal-pop { border: 1px solid var(--border-bright); background: var(--bg-panel); box-shadow: var(--popover-shadow); }
+.bench-pal-pop[hidden] { display: none; }
+.bench-pal-tabs { display: flex; border-bottom: 1px solid var(--border-hard); }
+.bench-pal-tabs button { flex: 1; background: transparent; border: 0; border-right: 1px solid var(--border-hard); min-height: 34px; color: var(--ink-muted); font-weight: 600; letter-spacing: 0.05em; }
+.bench-pal-tabs button:last-child { border-right: 0; }
+.bench-pal-tabs button[aria-selected='true'] { color: var(--ink-primary); box-shadow: inset 0 -2px 0 var(--accent-signal); }
+.bench-pal-pane { padding: 10px; display: grid; gap: 10px; }
+.bench-pal-search, .bench-pal-text, .bench-pal-area { width: 100%; background: var(--bg-app); border: 1px solid var(--border-hard); color: var(--ink-primary); padding: 6px 8px; font: inherit; }
+.bench-pal-text { text-transform: uppercase; }
+.bench-pal-area { min-height: 60px; resize: vertical; }
+.bench-pal-chips { display: flex; flex-wrap: wrap; gap: 4px; }
+.bench-pal-chips button { background: transparent; border: 1px solid var(--border-hard); padding: 2px 7px; color: var(--ink-muted); min-height: 24px; }
+.bench-pal-chips button.on { border-color: var(--ink-primary); color: var(--ink-primary); }
+.bench-pal-list { max-height: 320px; overflow: auto; border: 1px solid var(--border-hard); }
+.bench-pal-fam { padding: 5px 8px 4px; color: var(--ink-muted); letter-spacing: 0.06em; border-bottom: 1px solid var(--border-hard); background: var(--bg-app); }
+.bench-pal-item { display: grid; grid-template-columns: 88px minmax(0, 1fr) auto; gap: 8px; align-items: center; width: 100%; background: transparent; border: 0; border-bottom: 1px solid var(--border-hard); padding: 5px 8px; text-align: left; color: var(--ink-secondary); }
+.bench-pal-item:hover { background: var(--bg-hover); color: var(--ink-primary); }
+.bench-pal-item.sel { background: var(--bg-elevated); color: var(--ink-primary); box-shadow: inset 2px 0 0 var(--accent-signal); }
+.bench-pal-item i { height: 16px; border: 1px solid var(--border-hard); }
+.bench-pal-item span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bench-pal-item small { color: var(--ink-muted); }
+.bench-pal-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.bench-pal-field { display: grid; grid-template-columns: 68px minmax(0, 1fr); gap: 8px; align-items: center; }
+.bench-pal-field > span { color: var(--ink-muted); }
+.bench-pal-field .bench-pal-row .bench-pal-text { flex: 1; width: auto; min-width: 0; }
+.bench-pal-field input[type='color'] { width: 32px; height: 30px; padding: 0; border: 1px solid var(--border-hard); background: none; }
+.bench-pal-btn { background: var(--bg-elevated); border: 1px solid var(--border-hard); min-height: 30px; padding: 0 9px; color: var(--ink-secondary); }
+.bench-pal-btn:hover { border-color: var(--border-bright); color: var(--ink-primary); }
+.bench-pal-btn.on { border-color: var(--accent-signal); color: var(--accent-signal); }
+.bench-pal-btn.cta { background: var(--cta-bg); border-color: var(--cta-bg); color: var(--cta-fg); font-weight: 600; }
+.bench-pal-btn.cta:hover { background: var(--cta-bg-hover); }
+.bench-pal-btn:disabled { opacity: 0.35; cursor: not-allowed; }
+.bench-pal-ramp { position: relative; height: 56px; margin: 2px 9px 22px; }
+.bench-pal-rampbar { position: absolute; inset: 0; border: 1px solid var(--border-bright); cursor: copy; }
+.bench-pal-stop { position: absolute; top: 100%; width: 18px; height: 18px; margin: 4px 0 0 -9px; padding: 0; border: 2px solid var(--ink-primary); cursor: grab; touch-action: none; }
+.bench-pal-stop::before { content: ''; position: absolute; left: 50%; top: -8px; width: 2px; height: 6px; margin-left: -1px; background: var(--ink-primary); }
+.bench-pal-stop.sel { outline: 2px solid var(--accent-signal); outline-offset: 2px; }
+.bench-pal-swatch { width: 30px; height: 30px; padding: 0; border: 1px solid var(--border-bright); }
+.bench-pal-swatch.alpha { background: conic-gradient(#888 25%, #ccc 0 50%, #888 0 75%, #ccc 0) 0 0 / 10px 10px; }
+.bench-pal-swatch.add { background: transparent; color: var(--ink-muted); }
+.bench-pal-swatch.sel { outline: 2px solid var(--accent-signal); outline-offset: 2px; }
+.bench-pal-status { color: var(--accent-signal); min-height: 16px; }
+.bench-pal-status.warn { color: var(--accent-warn); }

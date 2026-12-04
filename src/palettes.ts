@@ -1,5 +1,16 @@
 import type { BenchAppId } from './apps';
 import {
+  type BenchPalette,
+  type LegacyPaletteFields,
+  type RampStop,
+  chroma,
+  fromLegacyFields,
+  luma,
+  normalizeHex,
+  normalizePalette,
+  toLegacyFields,
+} from './ramp';
+import {
   type StoredBenchPalette,
   createBenchId,
   deleteBenchPalette,
@@ -7,6 +18,7 @@ import {
   putBenchPalette,
   subscribeBenchEvents,
 } from './bus';
+import { BENCH_PALETTE_LIBRARY } from './palette-library';
 
 export type BuiltinBenchPaletteId =
   | 'paper-ink'
@@ -24,157 +36,179 @@ export type BuiltinBenchPaletteId =
 
 export type BenchPaletteId = BuiltinBenchPaletteId | (string & {});
 
-export interface BenchPaletteSpec {
+/**
+ * A palette as studios receive it: the v2 fields (ground, ramp, spots; see `./ramp`)
+ * plus the legacy fields (bg, 4 ink-first tones, spotInk, previews) derived from them.
+ * New code should read it through the `./ramp` helpers (`inkOf`, `tonesOf`, `spotOf`,
+ * `rampLut`, ...) instead of indexing `tones`.
+ */
+export interface BenchPaletteSpec extends BenchPalette, LegacyPaletteFields {
   id: BenchPaletteId;
-  name: string;
-  bg: string | null;
-  tones: [string, string, string, string];
-  spotInk?: string;
-  isLightInk?: boolean;
-  isCustom?: boolean;
-  fromApp?: BenchAppId;
-  previewBg: string;
-  previewFg: string;
 }
 
-export const BENCH_PALETTES: BenchPaletteSpec[] = [
+function stops(...colors: string[]): RampStop[] {
+  return colors.map((color) => ({ color }));
+}
+
+/** Built-in palettes in v2 form. Ramps run dark to light (gradient-map order). */
+export const BENCH_PALETTE_DEFS: BenchPalette[] = [
   {
     id: 'paper-ink',
     name: 'PAPER / INK',
-    bg: '#EBE7DF',
-    tones: ['#0D0D0C', '#3A3936', '#76736C', '#B6B1A7'],
-    spotInk: '#4A4843',
-    previewBg: '#EBE7DF',
-    previewFg: '#0D0D0C',
+    family: 'print',
+    ground: '#EBE7DF',
+    ramp: stops('#0D0D0C', '#3A3936', '#76736C', '#B6B1A7'),
+    spots: ['#4A4843'],
   },
   {
     id: 'noir-chalk',
     name: 'NOIR / CHALK',
-    bg: '#0A0A0A',
-    tones: ['#ECEAE4', '#B2AFA8', '#6B6964', '#33322F'],
-    spotInk: '#C4C1B8',
-    isLightInk: true,
-    previewBg: '#0A0A0A',
-    previewFg: '#ECEAE4',
+    family: 'print',
+    ground: '#0A0A0A',
+    ramp: stops('#33322F', '#6B6964', '#B2AFA8', '#ECEAE4'),
+    spots: ['#C4C1B8'],
   },
   {
     id: 'stark-bw',
     name: 'STARK B&W',
-    bg: '#FFFFFF',
-    tones: ['#000000', '#383838', '#7A7A7A', '#BEBEBE'],
-    spotInk: '#444444',
-    previewBg: '#FFFFFF',
-    previewFg: '#000000',
+    family: 'print',
+    ground: '#FFFFFF',
+    ramp: stops('#000000', '#383838', '#7A7A7A', '#BEBEBE'),
+    spots: ['#444444'],
   },
   {
     id: 'concrete',
     name: 'CONCRETE',
-    bg: '#C8C6BF',
-    tones: ['#111110', '#3E3D3A', '#6D6B66', '#9B9991'],
-    spotInk: '#4E4C47',
-    previewBg: '#C8C6BF',
-    previewFg: '#111110',
+    family: 'print',
+    ground: '#C8C6BF',
+    ramp: stops('#111110', '#3E3D3A', '#6D6B66', '#9B9991'),
+    spots: ['#4E4C47'],
   },
   {
     id: 'newsprint',
     name: 'NEWSPRINT',
-    bg: '#DDD7C8',
-    tones: ['#181715', '#47443E', '#817C71', '#B5AF9F'],
-    spotInk: '#59544B',
-    previewBg: '#DDD7C8',
-    previewFg: '#181715',
+    family: 'print',
+    ground: '#DDD7C8',
+    ramp: stops('#181715', '#47443E', '#817C71', '#B5AF9F'),
+    spots: ['#59544B'],
   },
   {
     id: 'transparent',
     name: 'ALPHA BLK / INK',
-    bg: null,
-    tones: ['#0A0A0A', '#3D3D3D', '#787878', '#B4B4B4'],
-    spotInk: '#3D3D3D',
-    previewBg: 'transparent',
-    previewFg: '#0A0A0A',
+    family: 'print',
+    ground: null,
+    ramp: stops('#0A0A0A', '#3D3D3D', '#787878', '#B4B4B4'),
+    spots: ['#3D3D3D'],
   },
   {
     id: 'alpha-white',
     name: 'ALPHA WHT / SCREEN',
-    bg: null,
-    tones: ['#F4F2EC', '#CFCBC2', '#9A968D', '#66635C'],
-    spotInk: '#FFFFFF',
-    isLightInk: true,
-    previewBg: 'transparent',
-    previewFg: '#F4F2EC',
+    family: 'print',
+    ground: null,
+    ramp: stops('#66635C', '#9A968D', '#CFCBC2', '#F4F2EC'),
+    spots: ['#FFFFFF'],
   },
   {
     id: 'muted-ocean',
     name: 'OCEAN / WASH',
-    bg: '#E8E6DF',
-    tones: ['#22454B', '#4B7479', '#7FA0A2', '#B7C8C6'],
-    spotInk: '#8C6A52',
-    previewBg: '#E8E6DF',
-    previewFg: '#22454B',
+    family: 'duo',
+    ground: '#E8E6DF',
+    ramp: stops('#22454B', '#4B7479', '#7FA0A2', '#B7C8C6'),
+    spots: ['#8C6A52'],
   },
   {
     id: 'riso-vermilion',
     name: 'RISO RED / DUO',
-    bg: '#EFEBE1',
-    tones: ['#141413', '#42403C', '#7C7870', '#B8B3A8'],
-    spotInk: '#D93B26',
-    previewBg: '#EFEBE1',
-    previewFg: '#D93B26',
+    family: 'duo',
+    ground: '#EFEBE1',
+    ramp: stops('#141413', '#42403C', '#7C7870', '#B8B3A8'),
+    spots: ['#D93B26'],
   },
   {
     id: 'federal-blue',
     name: 'FED BLUE / DUO',
-    bg: '#EFEBE1',
-    tones: ['#15429A', '#3C64B4', '#7494CC', '#B2C3E0'],
-    spotInk: '#E02A3B',
-    previewBg: '#EFEBE1',
-    previewFg: '#15429A',
+    family: 'duo',
+    ground: '#EFEBE1',
+    ramp: stops('#15429A', '#3C64B4', '#7494CC', '#B2C3E0'),
+    spots: ['#E02A3B'],
   },
   {
     id: 'acid-lime',
     name: 'ACID LIME / INK',
-    bg: '#DDF928',
-    tones: ['#171E0B', '#3E4D16', '#728A21', '#B2CA25'],
-    spotInk: '#0A6E36',
-    previewBg: '#DDF928',
-    previewFg: '#171E0B',
+    family: 'acid',
+    ground: '#DDF928',
+    ramp: stops('#171E0B', '#3E4D16', '#728A21', '#B2CA25'),
+    spots: ['#0A6E36'],
   },
   {
     id: 'phosphor-cyan',
     name: 'CYANO / INK',
-    bg: '#0B1628',
-    tones: ['#5BE0FF', '#2BB4D8', '#1576A3', '#103D64'],
-    spotInk: '#4AF27D',
-    isLightInk: true,
-    previewBg: '#0B1628',
-    previewFg: '#5BE0FF',
+    family: 'phosphor',
+    ground: '#0B1628',
+    ramp: stops('#103D64', '#1576A3', '#2BB4D8', '#5BE0FF'),
+    spots: ['#4AF27D'],
   },
 ];
 
-const hydratedCustomPalettes = new Map<string, BenchPaletteSpec>();
-
-function parseHexRgb(hex: string): { r: number; g: number; b: number; lum: number; chroma: number } {
-  const clean = hex.trim().replace(/^#/, '');
-  const full =
-    clean.length === 3
-      ? `${clean[0]}${clean[0]}${clean[1]}${clean[1]}${clean[2]}${clean[2]}`
-      : clean.padEnd(6, '0').slice(0, 6);
-  const num = Number.parseInt(full, 16);
-  if (!Number.isFinite(num)) {
-    return { r: 16, g: 16, b: 16, lum: 0.06, chroma: 0 };
-  }
-  const r = (num >> 16) & 255;
-  const g = (num >> 8) & 255;
-  const b = num & 255;
-  const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
-  const chroma = (Math.max(r, g, b) - Math.min(r, g, b)) / 255;
-  return { r, g, b, lum, chroma };
+/** Upgrades a v2 palette into the full spec (adds the derived legacy fields). */
+export function toBenchPaletteSpec(p: BenchPalette): BenchPaletteSpec {
+  const clean = normalizePalette(p);
+  return { ...clean, ...toLegacyFields(clean), id: clean.id };
 }
 
-function normalizeHex(hex: string): string {
-  const { r, g, b } = parseHexRgb(hex);
-  const toHex = (n: number) => n.toString(16).padStart(2, '0').toUpperCase();
-  return `#${toHex(r)}${toHex(g)}${toHex(b)}`;
+/** Legacy view of the built-ins (bg + tones + spotInk). Byte-identical to pre-v2 bench. */
+export const BENCH_PALETTES: BenchPaletteSpec[] = BENCH_PALETTE_DEFS.map(toBenchPaletteSpec);
+
+const hydratedCustomPalettes = new Map<string, BenchPaletteSpec>();
+
+/**
+ * Reads a stored record of either generation. Pre-v2 records (bg + tones only) are
+ * migrated to a ramp; v2 records keep their ramp and get fresh derived legacy fields.
+ */
+export function storedToBenchPaletteSpec(stored: StoredBenchPalette): BenchPaletteSpec {
+  const base = { id: stored.id, name: stored.name, fromApp: stored.fromApp, isCustom: true };
+  const v2: BenchPalette =
+    Array.isArray(stored.ramp) && stored.ramp.length > 0
+      ? {
+          ...base,
+          family: stored.family,
+          ground: stored.ground === undefined ? stored.bg ?? null : stored.ground,
+          ramp: stored.ramp,
+          spots: stored.spots,
+          interp: stored.interp,
+          ink: stored.ink,
+        }
+      : fromLegacyFields(base, {
+          bg: stored.bg ?? null,
+          tones: stored.tones,
+          spotInk: stored.spotInk,
+          isLightInk: stored.isLightInk,
+        });
+  for (const k of ['family', 'spots', 'interp', 'ink', 'fromApp'] as const) {
+    if (v2[k] === undefined) delete v2[k];
+  }
+  return toBenchPaletteSpec({ ...v2, isCustom: true });
+}
+
+/**
+ * Builds the record written to IndexedDB. It carries both the v2 fields and the legacy
+ * fields, so studio builds that predate v2 (same origin, same database) can still read it.
+ */
+export function benchPaletteToStored(p: BenchPalette, addedAt = Date.now()): StoredBenchPalette {
+  const spec = toBenchPaletteSpec(p);
+  const { isCustom: _isCustom, ...rest } = spec;
+  return { ...rest, id: spec.id, addedAt };
+}
+
+let libraryCache: Map<string, BenchPaletteSpec> | null = null;
+function libraryById(): Map<string, BenchPaletteSpec> {
+  if (!libraryCache) libraryCache = new Map(BENCH_PALETTE_LIBRARY.map((p) => [p.id, toBenchPaletteSpec(p)]));
+  return libraryCache;
+}
+
+/** The full library (built-ins first, then the expanded families), as specs. */
+export function getBenchPaletteLibrary(): BenchPaletteSpec[] {
+  return [...BENCH_PALETTES, ...libraryById().values()];
 }
 
 /**
@@ -184,6 +218,7 @@ export function getBenchPalette(id: string): BenchPaletteSpec {
   return (
     hydratedCustomPalettes.get(id) ??
     BENCH_PALETTES.find((p) => p.id === id) ??
+    libraryById().get(id) ??
     BENCH_PALETTES[0]
   );
 }
@@ -197,70 +232,74 @@ export async function hydrateBenchPalettes(): Promise<BenchPaletteSpec[]> {
   const stored = await listBenchPalettes();
   hydratedCustomPalettes.clear();
   for (const p of stored) {
-    hydratedCustomPalettes.set(p.id, {
-      ...p,
-      isCustom: true,
-    });
+    hydratedCustomPalettes.set(p.id, storedToBenchPaletteSpec(p));
   }
   return getAllBenchPalettes();
 }
 
 /**
- * Converts a set of sampled hex swatches (such as Bricoleur's 5-tone archival photo
- * swatches) into a print-ready `StoredBenchPalette` (assigning paper stock to the
- * lightest swatch, 4 progressive ink tones, and the highest-chroma swatch as `spotInk`),
- * stores it on the shared bus, and broadcasts `palette-updated` to all open studios.
+ * Saves a custom palette (new or edited) to the shared bus and broadcasts
+ * `palette-updated`. Pass an existing custom id to overwrite it; omit `id` for a new one.
  */
-export async function publishSwatchesAsBenchPalette(
-  label: string,
-  swatches: string[],
-  fromApp?: BenchAppId
+export async function saveCustomBenchPalette(
+  palette: Omit<BenchPalette, 'id'> & { id?: string }
 ): Promise<BenchPaletteSpec> {
+  const id = palette.id && hydratedCustomPalettes.has(palette.id) ? palette.id : createBenchId('pal');
+  const stored = benchPaletteToStored({ ...palette, id, isCustom: true });
+  const spec = storedToBenchPaletteSpec(stored);
+  hydratedCustomPalettes.set(id, spec);
+  await putBenchPalette(stored);
+  return spec;
+}
+
+/**
+ * Builds a palette from sampled swatches without dropping any: every swatch goes into
+ * the ramp (dark to light, resampled to 8 if there are more), the lightest is also the
+ * ground, and the most saturated non-ground swatch is the spot.
+ */
+export function swatchesToBenchPalette(label: string, swatches: string[], fromApp?: BenchAppId): Omit<BenchPalette, 'id'> {
   const normalized = (swatches.length > 0 ? swatches : ['#0D0D0C', '#4A4843', '#848077', '#C8C6BF', '#EBE7DF'])
     .map(normalizeHex);
-
-  const sortedByLum = [...normalized].sort((a, b) => parseHexRgb(a).lum - parseHexRgb(b).lum);
-  while (sortedByLum.length < 5) {
-    sortedByLum.push(sortedByLum[sortedByLum.length - 1] ?? '#EBE7DF');
-  }
-
-  const paperBg = sortedByLum[sortedByLum.length - 1];
-  const inkCandidates = sortedByLum.slice(0, 4) as [string, string, string, string];
-
-  let spotInk = inkCandidates[1];
-  let bestChroma = -1;
-  for (const hex of inkCandidates) {
-    const { chroma } = parseHexRgb(hex);
-    if (chroma > bestChroma) {
-      bestChroma = chroma;
-      spotInk = hex;
+  const sorted = [...normalized].sort((a, b) => luma(a) - luma(b));
+  if (sorted.length === 1) sorted.push(sorted[0]);
+  const ground = sorted[sorted.length - 1];
+  let spot = sorted[0];
+  let best = -1;
+  for (const hex of sorted.slice(0, -1)) {
+    const c = chroma(hex);
+    if (c > best) {
+      best = c;
+      spot = hex;
     }
   }
-
   const cleanName =
     label
       .replace(/^PALETTE\s*\/\/\s*/i, '')
       .trim()
       .toUpperCase()
       .slice(0, 22) || 'FORAGED STOCK';
-
-  const id = createBenchId('pal');
-  const stored: StoredBenchPalette = {
-    id,
+  const out: Omit<BenchPalette, 'id'> = {
     name: `${cleanName} ★`,
-    bg: paperBg,
-    tones: inkCandidates,
-    spotInk,
-    isLightInk: false,
-    previewBg: paperBg,
-    previewFg: inkCandidates[0],
-    fromApp,
-    addedAt: Date.now(),
+    family: 'custom',
+    ground,
+    ramp: sorted.map((color) => ({ color })),
+    spots: [spot],
   };
+  if (fromApp) out.fromApp = fromApp;
+  return out;
+}
 
-  hydratedCustomPalettes.set(id, { ...stored, isCustom: true });
-  await putBenchPalette(stored);
-  return { ...stored, isCustom: true };
+/**
+ * Publishes sampled hex swatches (such as Bricoleur's archival photo swatches) as a
+ * custom palette on the shared bus. Since v2 nothing is dropped: all swatches form the
+ * ramp (see `swatchesToBenchPalette`).
+ */
+export async function publishSwatchesAsBenchPalette(
+  label: string,
+  swatches: string[],
+  fromApp?: BenchAppId
+): Promise<BenchPaletteSpec> {
+  return saveCustomBenchPalette(swatchesToBenchPalette(label, swatches, fromApp));
 }
 
 export async function removeCustomBenchPalette(id: string): Promise<BenchPaletteSpec[]> {
@@ -279,3 +318,6 @@ export function subscribeBenchPalettes(
     }
   });
 }
+
+export * from './ramp';
+export { BENCH_PALETTE_LIBRARY, BENCH_PALETTE_FAMILIES } from './palette-library';
