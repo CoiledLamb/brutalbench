@@ -139,3 +139,50 @@ test('controller session id survives a reload of the same tab but not a fresh na
   fresh.destroy();
   assert.notEqual(fresh.sessionId, first.sessionId, 'new navigation gets a new session id');
 });
+
+test('returnToOrigin opens a fresh origin tab (no blank-tab probe) once the origin said goodbye', async (t) => {
+  const prevIdb = (globalThis as G).indexedDB;
+  const prevWin = (globalThis as G).window;
+  (globalThis as G).indexedDB = undefined;
+  t.after(async () => {
+    await resetBenchBusConnection();
+    (globalThis as G).indexedDB = prevIdb;
+    (globalThis as G).window = prevWin;
+  });
+  await resetBenchBusConnection();
+
+  const opened: Array<{ url: string; target?: string }> = [];
+  const win = makeWindow({
+    location: {
+      href: 'http://localhost:5170/mimeographist/#bench=x&from=geometer&session=geo-1&win=brutalbench-geometer',
+      origin: 'http://localhost:5170',
+      pathname: '/mimeographist/',
+      search: '',
+      hash: '#from=geometer&session=geo-1&win=brutalbench-geometer',
+    },
+    history: { replaceState: () => {} },
+    open: (url: string, target?: string) => {
+      opened.push({ url, target });
+      return { focus: () => {}, closed: false, location: { href: url } };
+    },
+  });
+  (globalThis as G).window = win;
+
+  const ctrl = createStudioBusController({ appId: 'mimeographist' });
+  t.after(() => ctrl.destroy());
+  await ctrl.init();
+  assert.equal(ctrl.getReturnContext()?.fromApp, 'geometer');
+
+  // The geometer tab that sent us here announces it closed
+  const peer = new BroadcastChannel('brutalbench-v1');
+  t.after(() => peer.close());
+  peer.postMessage({ type: 'studio-bye', sessionId: 'geo-1', fromApp: 'geometer', timestamp: Date.now() });
+  await new Promise((r) => setTimeout(r, 20));
+
+  const res = await ctrl.returnToOrigin({ kind: 'plate-image', label: 'BACK' });
+  assert.ok(res);
+  assert.equal(opened.length, 1, 'exactly one window.open: no named-window probe');
+  assert.equal(opened[0].target, '_blank');
+  assert.ok(opened[0].url.includes(`bench=${res.asset.id}`), 'fresh tab URL carries the pre-assigned asset id');
+  assert.equal(res.focusedOriginTab, true);
+});

@@ -335,6 +335,7 @@ export function createBenchSendToMenu(opts: BenchSendToMenuOptions): BenchSendTo
     item.type = 'button';
     item.className = 'bench-sendto-item';
     item.setAttribute('role', 'menuitem');
+    item.tabIndex = -1;
     item.title = app.tagline;
 
     const nameSpan = document.createElement('span');
@@ -354,6 +355,32 @@ export function createBenchSendToMenu(opts: BenchSendToMenuOptions): BenchSendTo
   trigger.addEventListener('click', (ev) => {
     ev.stopPropagation();
     setOpen(!wrap.classList.contains('open'));
+  });
+
+  // Same keyboard model as the Brand-Block Suite Launcher
+  const getItems = () => Array.from(menu.querySelectorAll<HTMLButtonElement>('.bench-sendto-item'));
+  trigger.addEventListener('keydown', (ev) => {
+    if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
+      ev.preventDefault();
+      setOpen(true);
+      const items = getItems();
+      (ev.key === 'ArrowDown' ? items[0] : items[items.length - 1])?.focus();
+    }
+  });
+  menu.addEventListener('keydown', (ev) => {
+    const items = getItems();
+    if (items.length === 0) return;
+    const idx = items.indexOf(document.activeElement as HTMLButtonElement);
+    let next = -1;
+    if (ev.key === 'ArrowDown') next = idx < 0 ? 0 : (idx + 1) % items.length;
+    else if (ev.key === 'ArrowUp') next = idx <= 0 ? items.length - 1 : idx - 1;
+    else if (ev.key === 'Home') next = 0;
+    else if (ev.key === 'End') next = items.length - 1;
+    else if (ev.key === 'Tab') setOpen(false);
+    if (next >= 0) {
+      ev.preventDefault();
+      items[next]?.focus();
+    }
   });
 
   const onDocClick = (ev: MouseEvent) => {

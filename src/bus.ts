@@ -78,7 +78,11 @@ export type BenchBusEventType =
   | 'asset-deleted'
   | 'assets-cleared'
   | 'font-updated'
-  | 'palette-updated';
+  | 'palette-updated'
+  /** Studio tab presence: announce on load, answer announcements, and say goodbye on unload */
+  | 'studio-hello'
+  | 'studio-here'
+  | 'studio-bye';
 
 export interface BenchBusEvent {
   type: BenchBusEventType;
@@ -182,6 +186,20 @@ function dispatchLocal(ev: BenchBusEvent): void {
       // A throwing subscriber must not break the others
     }
   }
+}
+
+/** Posts a lightweight bus event (no payload fallback) to sibling tabs and same-tab subscribers. */
+export function postBenchEvent(
+  ev: Omit<BenchBusEvent, 'timestamp'> & { timestamp?: number },
+  opts?: { onlyIfChannelOpen?: boolean }
+): void {
+  if (opts?.onlyIfChannelOpen && !sharedChannel) return;
+  broadcastEvent({ ...ev, timestamp: ev.timestamp ?? Date.now() });
+}
+
+/** True when sibling tabs can be reached live (BroadcastChannel is available). */
+export function isBenchChannelAvailable(): boolean {
+  return getChannel() !== null;
 }
 
 function broadcastEvent(ev: BenchBusEvent): void {

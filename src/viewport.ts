@@ -1,4 +1,4 @@
-import { isEditableTarget } from './shortcuts';
+import { isEditableTarget, isKeyOwnedByFocusedControl } from './shortcuts';
 
 export interface ViewportState {
   zoom: number;
@@ -198,7 +198,8 @@ export function createViewportController(opts: ViewportControllerOptions): Viewp
 
   const onKeyDown = (ev: KeyboardEvent) => {
     if (ev.code === 'Space' && !isEditableTarget(ev.target)) {
-      if (!(ev.target instanceof HTMLButtonElement)) {
+      // Let a focused button/checkbox keep its own Space behaviour (still arms panning)
+      if (!isKeyOwnedByFocusedControl(ev)) {
         ev.preventDefault();
       }
       spaceDown = true;

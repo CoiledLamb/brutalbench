@@ -5,6 +5,8 @@ import {
   consumeBenchHashParams,
   createBenchId,
   getBenchAsset,
+  isBenchChannelAvailable,
+  postBenchEvent,
   putBenchAsset,
   subscribeBenchEvents,
 } from './bus';
@@ -95,6 +97,20 @@ export interface StudioBusController {
 }
 
 const SEEN_IDS_CAP = 64;
+/** How long a `#bench=` tab waits for an asset whose IndexedDB write is still committing. */
+const HASH_ASSET_WAIT_MS = 2500;
+const HASH_ASSET_POLL_MS = 125;
+/** Siblings answer a `studio-hello` within milliseconds; after this, silence means closed. */
+const PRESENCE_GRACE_MS = 1500;
+
+async function getBenchAssetWithRetry(id: string): Promise<BenchAsset | null> {
+  const deadline = Date.now() + HASH_ASSET_WAIT_MS;
+  for (;;) {
+    const asset = await getBenchAsset(id);
+    if (asset || Date.now() >= deadline) return asset;
+    await new Promise((r) => setTimeout(r, HASH_ASSET_POLL_MS));
+  }
+}
 
 export function getStudioWindowName(appId: BenchAppId): string {
   return `brutalbench-${appId}`;
@@ -314,6 +330,20 @@ export function createStudioBusController(
   let openedViaHandoff = false;
   let unsubBus: (() => void) | null = null;
   let initialized = false;
+  /** Session ids of studio tabs currently open (learned via presence events). */
+  const liveSessions = new Set<string>();
+  /** Session ids that announced they closed (cleared again if they reload and say hello). */
+  const goneSessions = new Set<string>();
+  let presenceTracked = false;
+  let helloSentAt = 0;
+
+  const sayBye = () =>
+    postBenchEvent({ type: 'studio-bye', sessionId, fromApp: opts.appId }, { onlyIfChannelOpen: true });
+  const sayHello = () => postBenchEvent({ type: 'studio-hello', sessionId, fromApp: opts.appId });
+  const onPageHide = () => sayBye();
+  const onPageShow = (ev: PageTransitionEvent) => {
+    if (ev.persisted) sayHello();
+  };
 
   function markSeen(id: string): boolean {
     if (seenAssetIds.has(id)) return false;
@@ -368,7 +398,8 @@ export function createStudioBusController(
 
     let initialAsset: BenchAsset | null = null;
     if (consumedHash.bench && markSeen(consumedHash.bench)) {
-      initialAsset = await getBenchAsset(consumedHash.bench);
+      // The sender may open this tab before its write commits (see returnToOrigin)
+      initialAsset = await getBenchAssetWithRetry(consumedHash.bench);
       if (initialAsset) {
         const ctx = updateReturnContextFromAsset(initialAsset, consumedHash);
         await opts.onReceiveAsset?.(initialAsset, { via: 'hash', returnContext: ctx });
@@ -394,6 +425,20 @@ export function createStudioBusController(
     const initial = await ingestHashIfPresent();
 
     unsubBus = subscribeBenchEvents((ev) => {
+      if (ev.type === 'studio-hello' || ev.type === 'studio-here' || ev.type === 'studio-bye') {
+        if (!ev.sessionId || ev.sessionId === sessionId) return;
+        if (ev.type === 'studio-bye') {
+          liveSessions.delete(ev.sessionId);
+          goneSessions.add(ev.sessionId);
+        } else {
+          liveSessions.add(ev.sessionId);
+          goneSessions.delete(ev.sessionId);
+          if (ev.type === 'studio-hello') {
+            postBenchEvent({ type: 'studio-here', sessionId, fromApp: opts.appId });
+          }
+        }
+        return;
+      }
       if (ev.type === 'font-updated') {
         opts.onFontsChanged?.(ev);
         return;
@@ -425,7 +470,12 @@ export function createStudioBusController(
 
     if (typeof window !== 'undefined') {
       window.addEventListener('hashchange', onHashChange);
+      window.addEventListener('pagehide', onPageHide);
+      window.addEventListener('pageshow', onPageShow);
     }
+    presenceTracked = isBenchChannelAvailable();
+    sayHello();
+    helloSentAt = Date.now();
 
     return initial;
   }
@@ -497,7 +547,41 @@ export function createStudioBusController(
     // activation still counts (Safari blocks focus/open after async work).
     let focusedOriginTab = false;
     let focusedViaOpener = false;
-    if (typeof window !== 'undefined') {
+    let openedFallbackTab = false;
+    // Pre-assign the id so a fallback URL can be built before awaiting the write
+    const assetId = input.id ?? createBenchId('asset');
+    const buildFallbackUrl = () =>
+      resolveSiblingUrl(ctx.fromApp, {
+        bench: assetId,
+        from: opts.appId,
+        ...(ctx.sessionId ? { session: ctx.sessionId } : {}),
+        ...extraHashParams,
+      });
+    // Presence tells us the origin tab was closed, so skip the named-window probe
+    // (which would flash a blank tab) and open the origin studio fresh instead.
+    // Gone = it said goodbye, or it never answered our hello within PRESENCE_GRACE_MS.
+    const originSession = ctx.sessionId ?? '';
+    const originKnownGone =
+      presenceTracked &&
+      Boolean(originSession) &&
+      (goneSessions.has(originSession) ||
+        (!liveSessions.has(originSession) && Date.now() - helloSentAt > PRESENCE_GRACE_MS));
+
+    if (typeof window !== 'undefined' && originKnownGone) {
+      try {
+        const fresh = window.open(buildFallbackUrl(), '_blank');
+        if (fresh) {
+          openedFallbackTab = true;
+          try {
+            fresh.focus();
+          } catch {
+            // Ignore focus restrictions
+          }
+        }
+      } catch {
+        // Popup blocked: fall back to navigating this tab after the write
+      }
+    } else if (typeof window !== 'undefined') {
       const opener = window.opener as Window | null;
       if (opener && !opener.closed) {
         try {
@@ -520,6 +604,7 @@ export function createStudioBusController(
 
     const asset = await putBenchAsset({
       ...input,
+      id: assetId,
       fromApp: opts.appId,
       toApp: ctx.fromApp,
       ...(ctx.sessionId ? { sessionId: ctx.sessionId } : {}),
@@ -527,12 +612,7 @@ export function createStudioBusController(
 
     markSeen(asset.id);
 
-    const fallbackUrl = resolveSiblingUrl(ctx.fromApp, {
-      bench: asset.id,
-      from: opts.appId,
-      ...(ctx.sessionId ? { session: ctx.sessionId } : {}),
-      ...extraHashParams,
-    });
+    const fallbackUrl = buildFallbackUrl();
 
     if (typeof window !== 'undefined') {
       if (focusedViaOpener && openedViaHandoff) {
@@ -542,7 +622,7 @@ export function createStudioBusController(
           // Ignore close restriction
         }
       }
-      if (!focusedOriginTab) {
+      if (!focusedOriginTab && !openedFallbackTab) {
         window.location.href = fallbackUrl;
       }
     }
@@ -551,15 +631,18 @@ export function createStudioBusController(
       asset,
       targetApp: ctx.fromApp,
       fallbackUrl,
-      focusedOriginTab,
+      focusedOriginTab: focusedOriginTab || openedFallbackTab,
     };
   }
 
   function destroy(): void {
+    if (initialized) sayBye();
     unsubBus?.();
     unsubBus = null;
     if (typeof window !== 'undefined') {
       window.removeEventListener('hashchange', onHashChange);
+      window.removeEventListener('pagehide', onPageHide);
+      window.removeEventListener('pageshow', onPageShow);
     }
   }
 

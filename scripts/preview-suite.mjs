@@ -33,7 +33,7 @@ const MIME = {
 
 const server = http.createServer((req, res) => {
   const url = new URL(req.url || '/', `http://localhost:${port}`);
-  let pathname: string;
+  let pathname;
   try {
     pathname = decodeURIComponent(url.pathname);
   } catch {
