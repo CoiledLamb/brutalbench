@@ -36,6 +36,7 @@
     "./formats": "./src/formats.ts",
     "./palettes": "./src/palettes.ts",
     "./io": "./src/io.ts",
+    "./prng": "./src/prng.ts",
     ".": "./src/index.ts"
   },
   "devDependencies": {
