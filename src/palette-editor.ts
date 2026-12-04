@@ -9,6 +9,7 @@
  */
 
 import type { BenchAppId } from './apps';
+import { pushBenchEscape } from './commands';
 import {
   type BenchPaletteSpec,
   getAllBenchPalettes,
@@ -43,7 +44,11 @@ export interface BenchPaletteEditorOptions {
 }
 
 export interface BenchPaletteEditorHandle {
-  setValue: (id: string) => void;
+  /**
+   * Shows `id` as the applied palette. Pass `inline` when the doc carries its own copy
+   * (a recipe's custom palette may not exist in this browser's bus).
+   */
+  setValue: (id: string, inline?: Omit<BenchPalette, 'id'> | null) => void;
   open: () => void;
   close: () => void;
   destroy: () => void;
@@ -107,6 +112,7 @@ export function mountBenchPaletteEditor(container: HTMLElement, opts: BenchPalet
   let status = '';
   let isOpen = false;
   let destroyed = false;
+  let releaseEscape: (() => void) | null = null;
 
   const root = document.createElement('div');
   root.className = 'bench-pal';
@@ -262,12 +268,23 @@ export function mountBenchPaletteEditor(container: HTMLElement, opts: BenchPalet
     else draft.spots[+slot.slice(4)] = c;
   }
 
+  // ESC goes through the suite's escape stack (installBenchCommands): edit -> browse -> closed.
+  const escStep = () => {
+    releaseEscape = null;
+    if (!isOpen) return;
+    if (tab !== 'browse') {
+      backToBrowse();
+      releaseEscape = pushBenchEscape(escStep);
+    } else close();
+  };
   const open = () => {
     if (isOpen) return;
     isOpen = true;
     pop.hidden = false;
     trigger.setAttribute('aria-expanded', 'true');
     render();
+    releaseEscape?.();
+    releaseEscape = pushBenchEscape(escStep);
   };
   const close = () => {
     if (!isOpen) return;
@@ -275,6 +292,8 @@ export function mountBenchPaletteEditor(container: HTMLElement, opts: BenchPalet
     isOpen = false;
     pop.hidden = true;
     trigger.setAttribute('aria-expanded', 'false');
+    releaseEscape?.();
+    releaseEscape = null;
   };
 
   trigger.addEventListener('click', () => (isOpen ? close() : open()));
@@ -486,16 +505,9 @@ export function mountBenchPaletteEditor(container: HTMLElement, opts: BenchPalet
     stop.addEventListener('pointerup', up);
   });
 
-  const onKey = (e: KeyboardEvent) => {
-    if (!isOpen || e.key !== 'Escape') return;
-    e.stopPropagation();
-    if (tab !== 'browse') backToBrowse();
-    else close();
-  };
   const onDocDown = (e: PointerEvent) => {
     if (isOpen && !root.contains(e.target as Node)) close();
   };
-  document.addEventListener('keydown', onKey, true);
   document.addEventListener('pointerdown', onDocDown, true);
 
   /** Library + this tab's hydrated customs (same-tab saves don't broadcast back to us). */
@@ -514,8 +526,8 @@ export function mountBenchPaletteEditor(container: HTMLElement, opts: BenchPalet
   header();
 
   return {
-    setValue(id: string) {
-      value = getBenchPalette(id);
+    setValue(id: string, inline?: Omit<BenchPalette, 'id'> | null) {
+      value = inline ? toBenchPaletteSpec({ ...inline, id }) : getBenchPalette(id);
       if (tab === 'browse') draft = toDraft(value);
       if (isOpen) render();
       else header();
@@ -525,7 +537,7 @@ export function mountBenchPaletteEditor(container: HTMLElement, opts: BenchPalet
     destroy() {
       destroyed = true;
       unsub();
-      document.removeEventListener('keydown', onKey, true);
+      releaseEscape?.();
       document.removeEventListener('pointerdown', onDocDown, true);
       root.remove();
     },
