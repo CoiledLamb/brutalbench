@@ -18,9 +18,14 @@ import { toggleBenchTheme } from './theme';
 /* ---------- fuzzy matching ---------- */
 
 /**
- * Scores `query` against `text`: every query character must appear in order.
- * Contiguous runs and word starts score higher. Returns 0 for no match.
+ * Scores `query` against `text`. A plain substring wins outright. Otherwise
+ * every query character must appear in order, and each one must either start
+ * a word or directly follow the previous match ("ep" → EXPORT PNG, "exp png"
+ * → EXPORT PNG). Letters scattered mid-word don't count, so "png" no longer
+ * matches OPEN GEOMETER. Returns 0 for no match.
  */
+const isWordBreak = (c: string) => /[\s._\-/]/.test(c);
+
 export function fuzzyScore(query: string, text: string): number {
   const q = query.trim().toLowerCase();
   if (!q) return 1;
@@ -29,14 +34,27 @@ export function fuzzyScore(query: string, text: string): number {
   let score = 0;
   let ti = 0;
   let run = 0;
+  let first = true;
   for (const ch of q) {
     if (ch === ' ') continue;
-    const found = t.indexOf(ch, ti);
+    let found = -1;
+    // contiguous continuation of the previous match
+    if (!first && t[ti] === ch) found = ti;
+    // otherwise the next word start that begins with this char
+    else {
+      for (let j = ti; j < t.length; j++) {
+        if (t[j] === ch && (j === 0 || isWordBreak(t[j - 1]))) {
+          found = j;
+          break;
+        }
+      }
+    }
     if (found < 0) return 0;
-    const wordStart = found === 0 || /[\s._\-/]/.test(t[found - 1]);
-    run = found === ti ? run + 1 : 0;
+    const wordStart = found === 0 || isWordBreak(t[found - 1]);
+    run = !first && found === ti ? run + 1 : 0;
     score += 1 + run * 3 + (wordStart ? 5 : 0);
     ti = found + 1;
+    first = false;
   }
   return score;
 }
@@ -121,11 +139,13 @@ export function mountBenchCommandPalette(registry: BenchCommandRegistry): BenchP
       const group = document.createElement('span');
       group.className = 'bench-palette-group';
       group.textContent = c.group ?? '';
-      const kbd = document.createElement('kbd');
-      kbd.className = 'bench-kbd';
-      kbd.textContent = formatKbd(c.kbd);
-      if (!c.kbd) kbd.hidden = true;
-      row.append(label, group, kbd);
+      row.append(label, group);
+      if (c.kbd) {
+        const kbd = document.createElement('kbd');
+        kbd.className = 'bench-kbd';
+        kbd.textContent = formatKbd(c.kbd);
+        row.append(kbd);
+      }
       row.addEventListener('mousemove', () => {
         if (active !== i) {
           active = i;
