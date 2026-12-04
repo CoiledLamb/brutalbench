@@ -396,3 +396,87 @@ export function fromLegacyFields(
   }
   return p;
 }
+
+// ---------------------------------------------------------------- import / export
+
+/** Every 6-digit hex code in any text (any separators, with or without #), in order. */
+export function parseHexList(text: string): string[] {
+  return (String(text).match(/#?\b[0-9a-f]{6}\b/gi) ?? []).map(normalizeHex);
+}
+
+/** Colors from a GIMP palette (.gpl): one `R G B [name]` line per color. */
+export function parseGpl(text: string): string[] {
+  const out: string[] = [];
+  for (const line of String(text).split(/\r?\n/)) {
+    const m = line.trim().match(/^(\d{1,3})\s+(\d{1,3})\s+(\d{1,3})(?:\s|$)/);
+    if (m) out.push(rgbToHex({ r: +m[1], g: +m[2], b: +m[3] }));
+  }
+  return out;
+}
+
+/**
+ * Pasted text (hex codes, or a .gpl file) to a palette: unique colors sorted dark to
+ * light, evenly thinned to 8 if there are more, lightest one as paper. Null if fewer
+ * than 2 colors.
+ */
+export function paletteFromText(text: string, name = 'IMPORTED'): Omit<BenchPalette, 'id'> | null {
+  const raw = /GIMP Palette/i.test(text) ? parseGpl(text) : parseHexList(text);
+  let colors = [...new Set(raw)].sort((a, b) => luma(a) - luma(b));
+  if (colors.length < RAMP_MIN_STOPS) return null;
+  if (colors.length > RAMP_MAX_STOPS) {
+    const src = colors;
+    colors = Array.from({ length: RAMP_MAX_STOPS }, (_, i) => src[Math.round((i * (src.length - 1)) / (RAMP_MAX_STOPS - 1))]);
+  }
+  return { name, family: 'custom', ground: colors[colors.length - 1], ramp: colors.map((color) => ({ color })) };
+}
+
+/** GIMP palette text for the ramp (then spots), readable by GIMP, Inkscape, Krita, Aseprite. */
+export function paletteToGpl(p: BenchPalette): string {
+  const line = (hex: string) => {
+    const { r, g, b } = hexToRgb(hex);
+    return `${String(r).padStart(3)} ${String(g).padStart(3)} ${String(b).padStart(3)}\t${normalizeHex(hex)}`;
+  };
+  return [
+    'GIMP Palette',
+    `Name: ${p.name}`,
+    `Columns: ${p.ramp.length}`,
+    '#',
+    ...p.ramp.map((s) => line(s.color)),
+    ...(p.spots ?? []).map(line),
+  ].join('\n') + '\n';
+}
+
+/** Portable JSON for one palette (no id, so importing it always makes a new custom). */
+export function paletteToJson(p: BenchPalette): string {
+  const out: Record<string, unknown> = { name: p.name, ground: p.ground, ramp: p.ramp };
+  if (p.spots?.length) out.spots = p.spots;
+  if (p.interp) out.interp = p.interp;
+  return JSON.stringify(out, null, 2);
+}
+
+/** Reads `paletteToJson` output. Null if it isn't a palette. */
+export function paletteFromJson(text: string): Omit<BenchPalette, 'id'> | null {
+  try {
+    const o = JSON.parse(text);
+    if (!o || !Array.isArray(o.ramp)) return null;
+    const ramp = o.ramp
+      .map((s: unknown) => (typeof s === 'string' ? { color: s } : s))
+      .filter((s: { color?: unknown }) => s && typeof s.color === 'string' && /^#?[0-9a-f]{6}$/i.test(s.color));
+    if (ramp.length < RAMP_MIN_STOPS) return null;
+    const p = normalizePalette({
+      id: 'tmp',
+      name: typeof o.name === 'string' ? o.name.slice(0, 24) : 'IMPORTED',
+      family: 'custom',
+      ground: typeof o.ground === 'string' && /^#?[0-9a-f]{6}$/i.test(o.ground) ? o.ground : null,
+      ramp,
+      spots: Array.isArray(o.spots) ? o.spots.filter((s: unknown) => typeof s === 'string' && /^#?[0-9a-f]{6}$/i.test(s)) : undefined,
+      interp: o.interp === 'stripes' ? 'stripes' : o.interp === 'smooth' ? 'smooth' : undefined,
+    });
+    const { id: _id, ...rest } = p;
+    if (!rest.spots?.length) delete rest.spots;
+    if (!rest.interp) delete rest.interp;
+    return rest;
+  } catch {
+    return null;
+  }
+}

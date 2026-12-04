@@ -205,3 +205,38 @@ test('library: unique ids, valid ramps, resolvable by id', async () => {
   }
   assert.equal(getBenchPaletteLibrary().length, BENCH_PALETTE_DEFS.length + BENCH_PALETTE_LIBRARY.length);
 });
+
+test('import: hex lists in any format, sorted dark to light, thinned to 8', async () => {
+  const { paletteFromText, parseHexList } = await import('../src/ramp');
+  assert.deepEqual(parseHexList('#ff3e9a, 1a1a1a\n2e9bef;F2EA3C foo #12345'), ['#FF3E9A', '#1A1A1A', '#2E9BEF', '#F2EA3C']);
+  const p = paletteFromText('#ff3e9a, 1a1a1a 2e9bef f2ea3c #1A1A1A')!;
+  assert.deepEqual(p.ramp.map((s) => s.color), ['#1A1A1A', '#FF3E9A', '#2E9BEF', '#F2EA3C']);
+  assert.equal(p.ground, '#F2EA3C');
+  assert.equal(paletteFromText('#123456'), null);
+  const many = paletteFromText(Array.from({ length: 20 }, (_, i) => (i * 12).toString(16).padStart(2, '0').repeat(3)).join(' '))!;
+  assert.equal(many.ramp.length, 8);
+  assert.equal(many.ramp[0].color, '#000000');
+  assert.equal(many.ramp[7].color, '#E4E4E4');
+});
+
+test('gpl round trip', async () => {
+  const { paletteToGpl, paletteFromText, parseGpl } = await import('../src/ramp');
+  const p: BenchPalette = { id: 'g', name: 'G', ground: '#F2F0EA', ramp: ['#120E14', '#E8337A', '#F2F0EA'].map((color) => ({ color })), spots: ['#00FF00'] };
+  const gpl = paletteToGpl(p);
+  assert.ok(gpl.startsWith('GIMP Palette\nName: G\nColumns: 3\n#\n 18  14  20\t#120E14\n'));
+  assert.deepEqual(parseGpl(gpl), ['#120E14', '#E8337A', '#F2F0EA', '#00FF00']);
+  assert.equal(paletteFromText(gpl)!.ramp.length, 4);
+});
+
+test('json round trip, junk rejected', async () => {
+  const { paletteToJson, paletteFromJson } = await import('../src/ramp');
+  const p: BenchPalette = { id: 'j', name: 'J', ground: null, ramp: [{ color: '#000000' }, { color: '#FF0000', at: 0.3 }, { color: '#FFFFFF' }], spots: ['#00FF00'], interp: 'stripes' };
+  const back = paletteFromJson(paletteToJson(p))!;
+  assert.equal(back.ground, null);
+  assert.deepEqual(back.ramp, [{ color: '#000000', at: 0 }, { color: '#FF0000', at: 0.3 }, { color: '#FFFFFF', at: 1 }]);
+  assert.deepEqual(back.spots, ['#00FF00']);
+  assert.equal(back.interp, 'stripes');
+  assert.equal(paletteFromJson('{"ramp":["#000000"]}'), null);
+  assert.equal(paletteFromJson('nope'), null);
+  assert.deepEqual(paletteFromJson('{"name":"S","ground":"#ffffff","ramp":["#000000","#ffffff"]}')!.ramp.map((s) => s.color), ['#000000', '#FFFFFF']);
+});

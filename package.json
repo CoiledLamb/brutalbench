@@ -34,6 +34,7 @@
     "./formats": "./src/formats.ts",
     "./palettes": "./src/palettes.ts",
     "./ramp": "./src/ramp.ts",
+    "./palette-editor": "./src/palette-editor.ts",
     "./io": "./src/io.ts",
     "./prng": "./src/prng.ts",
     "./zip": "./src/zip.ts",
