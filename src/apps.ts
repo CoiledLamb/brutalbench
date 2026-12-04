@@ -7,8 +7,10 @@ export interface BenchAppEntry {
   name: string;
   shortLabel: string;
   tagline: string;
-  /** Relative sibling path when hosted under the same origin (e.g. GitHub Pages) */
+  /** Relative sibling path when hosted under the same origin (e.g. GitHub Pages, dev-suite, preview-suite) */
   basePath: string;
+  /** Default standalone Vite dev port when running a single studio outside `dev-suite.mjs` */
+  devPort?: number;
   acceptsKinds: BenchAssetKind[];
 }
 
@@ -19,6 +21,7 @@ export const BENCH_APPS: BenchAppEntry[] = [
     shortLabel: 'MIMEO',
     tagline: 'Procedural analog print, 1-bit dithering & SVG texture studio',
     basePath: '../mimeographist/',
+    devPort: 5173,
     acceptsKinds: ['cover-preview', 'plate-image', 'texture-recipe'],
   },
   {
@@ -27,6 +30,7 @@ export const BENCH_APPS: BenchAppEntry[] = [
     shortLabel: 'TESSEL',
     tagline: 'Cellular brutalist grids, typography, primitives & color composer',
     basePath: '../tesselator/',
+    devPort: 5175,
     acceptsKinds: ['plate-image', 'texture-recipe'],
   },
   {
@@ -35,6 +39,7 @@ export const BENCH_APPS: BenchAppEntry[] = [
     shortLabel: 'BRICO',
     tagline: 'Archival foraging, inspiration board & brutalist plate lab',
     basePath: '../bricoleur/',
+    devPort: 5174,
     acceptsKinds: ['texture-recipe', 'plate-image'],
   },
   {
@@ -43,9 +48,14 @@ export const BENCH_APPS: BenchAppEntry[] = [
     shortLabel: 'GEOM',
     tagline: 'Parametric brutalist SVG wireframes, globes, signals & emblems',
     basePath: '../geometer/',
+    devPort: 5177,
     acceptsKinds: ['plate-image'],
   },
 ];
+
+const STANDALONE_DEV_PORTS = new Set(
+  BENCH_APPS.map((a) => a.devPort).filter((p): p is number => typeof p === 'number')
+);
 
 const URL_OVERRIDES_KEY = 'brutalbench-urls';
 
@@ -79,9 +89,22 @@ export function findBenchApp(appId: BenchAppId): BenchAppEntry | undefined {
 }
 
 /**
+ * Returns all registered sibling studios that declare support for `kind` in `acceptsKinds`.
+ */
+export function getAcceptingBenchApps(
+  kind: BenchAssetKind,
+  excludeApp?: BenchAppId
+): BenchAppEntry[] {
+  return BENCH_APPS.filter(
+    (app) => app.id !== excludeApp && app.acceptsKinds.includes(kind)
+  );
+}
+
+/**
  * Resolves the target URL for a sibling brutalbench app, preserving same-origin
- * relative paths (`../bricoleur/`, `../mimeographist/`) on GitHub Pages and unified
- * local preview servers, with optional localStorage overrides for custom hosts.
+ * relative paths (`../bricoleur/`, `../mimeographist/`) on GitHub Pages, `dev-suite.mjs`,
+ * and `preview-suite.mjs`, while automatically falling back to standalone Vite dev ports
+ * when running a single studio directly at `http://localhost:<devPort>/`.
  */
 export function resolveSiblingUrl(
   appId: BenchAppId,
@@ -89,11 +112,27 @@ export function resolveSiblingUrl(
 ): string {
   const overrides = getBenchUrlOverrides();
   const app = findBenchApp(appId);
-  const rawBase = overrides[appId] || app?.basePath || `../${appId}/`;
+  let rawBase = overrides[appId];
+
+  if (!rawBase && typeof window !== 'undefined' && window.location) {
+    const { protocol, hostname, port, pathname } = window.location;
+    const isLocalHost = hostname === 'localhost' || hostname === '127.0.0.1';
+    const numericPort = Number(port);
+    if (
+      isLocalHost &&
+      (pathname === '/' || pathname === '/index.html') &&
+      STANDALONE_DEV_PORTS.has(numericPort) &&
+      app?.devPort
+    ) {
+      rawBase = `${protocol}//${hostname}:${app.devPort}/`;
+    }
+  }
+
+  const effectiveBase = rawBase || app?.basePath || `../${appId}/`;
 
   let resolved: URL;
   try {
-    resolved = new URL(rawBase, window.location.href);
+    resolved = new URL(effectiveBase, window.location.href);
   } catch {
     resolved = new URL(`../${appId}/`, 'https://coiledlamb.github.io/mimeographist/');
   }

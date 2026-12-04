@@ -14,8 +14,12 @@ export interface BenchAssetRecipe {
 export interface BenchAsset {
   v: 1;
   id: string;
-  /** Scopes round-trip replies to the originating tab when multiple tabs are open */
+  /** Target tab session filter: when set, only the tab with matching `sessionId` auto-ingests */
   sessionId?: string;
+  /** Originating tab session ID used to scope `"← SEND BACK"` round-trip replies */
+  replyToSessionId?: string;
+  /** Window target name of the originating tab for same-origin focus return */
+  originWindowName?: string;
   kind: BenchAssetKind;
   fromApp: BenchAppId;
   toApp?: BenchAppId;

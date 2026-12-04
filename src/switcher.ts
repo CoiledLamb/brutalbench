@@ -1,4 +1,4 @@
-import { BENCH_APPS, BenchAppId, resolveSiblingUrl } from './apps';
+import { BENCH_APPS, type BenchAppId, resolveSiblingUrl } from './apps';
 import { BENCH_BRANDS } from './mascots';
 
 export interface SwitcherOptions {
@@ -7,21 +7,31 @@ export interface SwitcherOptions {
   onNavigate?: (targetApp: BenchAppId, defaultUrl: string, ev: MouseEvent) => void;
 }
 
-function buildSuiteMenu(opts: SwitcherOptions, closeMenu: () => void): HTMLElement {
+export type BrandSwitcherElement = HTMLElement & {
+  /** Removes document-level click/keydown listeners if the switcher is unmounted. */
+  destroy: () => void;
+};
+
+function buildSuiteMenu(
+  opts: SwitcherOptions,
+  closeMenu: () => void
+): { menu: HTMLElement; refreshUrls: () => void; getItems: () => HTMLAnchorElement[] } {
   const menu = document.createElement('div');
   menu.className = 'bench-brand-menu';
   menu.setAttribute('role', 'menu');
   menu.setAttribute('aria-label', 'Switch Brutalbench Studio');
 
+  const items: HTMLAnchorElement[] = [];
   const siblings = BENCH_APPS.filter((a) => a.id !== opts.currentApp);
+
   for (const app of siblings) {
-    const url = resolveSiblingUrl(app.id);
     const item = document.createElement('a');
     item.className = 'bench-brand-item';
-    item.href = url;
+    item.href = resolveSiblingUrl(app.id);
     item.title = `${app.name} — ${app.tagline}`;
     item.setAttribute('aria-label', app.name);
     item.setAttribute('role', 'menuitem');
+    item.tabIndex = -1;
     item.dataset.benchApp = app.id;
 
     const brand = BENCH_BRANDS[app.id];
@@ -39,24 +49,40 @@ function buildSuiteMenu(opts: SwitcherOptions, closeMenu: () => void): HTMLEleme
       `;
 
     item.addEventListener('click', (ev) => {
+      const latestUrl = resolveSiblingUrl(app.id);
+      item.href = latestUrl;
       if (opts.onNavigate) {
-        opts.onNavigate(app.id, url, ev);
+        opts.onNavigate(app.id, latestUrl, ev);
       }
       closeMenu();
     });
 
+    items.push(item);
     menu.appendChild(item);
   }
 
-  return menu;
+  const refreshUrls = () => {
+    for (const item of items) {
+      const appId = item.dataset.benchApp;
+      if (appId) {
+        item.href = resolveSiblingUrl(appId);
+      }
+    }
+  };
+
+  return { menu, refreshUrls, getItems: () => items };
 }
 
 /**
  * Upgrades an app's `.brand` element in place into the Brand-Block Suite Launcher
- * (`[ mascot + wordmark ▾ ]`) with a clean darkroom dropdown of sibling tools.
+ * (`[ mascot + wordmark ▾ ]`) with keyboard-accessible menu navigation, dynamic URL
+ * resolution, and a `.destroy()` listener disposer.
  */
-export function mountBrandSwitcher(brandEl: HTMLElement, opts: SwitcherOptions): HTMLElement {
-  const wrap = document.createElement('div');
+export function mountBrandSwitcher(
+  brandEl: HTMLElement,
+  opts: SwitcherOptions
+): BrandSwitcherElement {
+  const wrap = document.createElement('div') as unknown as BrandSwitcherElement;
   wrap.className = 'bench-brand-wrap';
 
   const trigger = document.createElement('button');
@@ -74,12 +100,18 @@ export function mountBrandSwitcher(brandEl: HTMLElement, opts: SwitcherOptions):
   chev.textContent = '▾';
   trigger.appendChild(chev);
 
-  const setOpen = (open: boolean) => {
+  const setOpen = (open: boolean, focusFirstItem = false) => {
+    if (open) {
+      refreshUrls();
+    }
     wrap.classList.toggle('open', open);
     trigger.setAttribute('aria-expanded', open ? 'true' : 'false');
+    if (open && focusFirstItem) {
+      getItems()[0]?.focus();
+    }
   };
 
-  const menu = buildSuiteMenu(opts, () => setOpen(false));
+  const { menu, refreshUrls, getItems } = buildSuiteMenu(opts, () => setOpen(false));
   wrap.appendChild(trigger);
   wrap.appendChild(menu);
 
@@ -88,24 +120,74 @@ export function mountBrandSwitcher(brandEl: HTMLElement, opts: SwitcherOptions):
     setOpen(!wrap.classList.contains('open'));
   });
 
-  document.addEventListener('click', (ev) => {
-    if (!wrap.classList.contains('open')) return;
-    if (!wrap.contains(ev.target as Node)) setOpen(false);
+  trigger.addEventListener('keydown', (ev) => {
+    if (ev.key === 'ArrowDown') {
+      ev.preventDefault();
+      setOpen(true, true);
+    } else if (ev.key === 'ArrowUp') {
+      ev.preventDefault();
+      setOpen(true, false);
+      const items = getItems();
+      items[items.length - 1]?.focus();
+    }
   });
 
-  document.addEventListener('keydown', (ev) => {
+  menu.addEventListener('keydown', (ev) => {
+    const items = getItems();
+    if (items.length === 0) return;
+    const activeIdx = items.indexOf(document.activeElement as HTMLAnchorElement);
+
+    if (ev.key === 'ArrowDown') {
+      ev.preventDefault();
+      const next = activeIdx < 0 ? 0 : (activeIdx + 1) % items.length;
+      items[next]?.focus();
+    } else if (ev.key === 'ArrowUp') {
+      ev.preventDefault();
+      const prev = activeIdx <= 0 ? items.length - 1 : activeIdx - 1;
+      items[prev]?.focus();
+    } else if (ev.key === 'Home') {
+      ev.preventDefault();
+      items[0]?.focus();
+    } else if (ev.key === 'End') {
+      ev.preventDefault();
+      items[items.length - 1]?.focus();
+    }
+  });
+
+  const onDocClick = (ev: MouseEvent) => {
+    if (!wrap.isConnected) {
+      wrap.destroy();
+      return;
+    }
+    if (!wrap.classList.contains('open')) return;
+    if (!wrap.contains(ev.target as Node)) setOpen(false);
+  };
+
+  const onDocKeyDown = (ev: KeyboardEvent) => {
+    if (!wrap.isConnected) {
+      wrap.destroy();
+      return;
+    }
     if (ev.key === 'Escape' && wrap.classList.contains('open')) {
       setOpen(false);
       trigger.focus();
     }
-  });
+  };
+
+  document.addEventListener('click', onDocClick);
+  document.addEventListener('keydown', onDocKeyDown);
+
+  wrap.destroy = () => {
+    document.removeEventListener('click', onDocClick);
+    document.removeEventListener('keydown', onDocKeyDown);
+  };
 
   brandEl.replaceWith(wrap);
   return wrap;
 }
 
 /** Compact fallback trigger if mounted standalone without wrapping `.brand`. */
-export function createBenchSwitcher(opts: SwitcherOptions): HTMLElement {
+export function createBenchSwitcher(opts: SwitcherOptions): BrandSwitcherElement {
   const placeholder = document.createElement('div');
   const cur = BENCH_APPS.find((a) => a.id === opts.currentApp);
   placeholder.innerHTML = `<span class="bench-menu-name">${cur?.name ?? 'SUITE'}</span>`;

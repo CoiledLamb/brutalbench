@@ -1,0 +1,277 @@
+import { type BenchAppId, type BenchAssetKind, getAcceptingBenchApps } from './apps';
+import {
+  type BenchAsset,
+  type BenchAssetMeta,
+  clearBenchAssets,
+  deleteBenchAsset,
+  getBenchAsset,
+  listBenchAssetMeta,
+  subscribeBenchEvents,
+} from './bus';
+
+export interface BenchTransferTrayOptions {
+  currentApp: BenchAppId;
+  /** Optional custom header title (defaults to `'BRUTALBENCH TRANSFER TRAY'`) */
+  title?: string;
+  /** Maximum items displayed in the list (defaults to 12) */
+  limit?: number;
+  /** Optional predicate to filter displayed metadata entries */
+  filter?: (meta: BenchAssetMeta) => boolean;
+  /** Label for the primary row action button (defaults to `'USE'`) */
+  useLabel?: string;
+  /** Empty-state message when no matching items are on the bus */
+  emptyMessage?: string;
+  /** Invoked with the hydrated full `BenchAsset` (including `blob`) when the user clicks `USE` */
+  onSelectAsset: (asset: BenchAsset) => void | Promise<void>;
+  /** Optional hook notified whenever the tray item count updates */
+  onCountChange?: (count: number) => void;
+}
+
+export interface BenchTransferTrayHandle {
+  refresh: () => Promise<void>;
+  getCount: () => number;
+  destroy: () => void;
+}
+
+/**
+ * Mounts a leak-free shared BRUTALBENCH Transfer Tray inside `container`.
+ * Uses lightweight `listBenchAssetMeta()` + `thumbDataUrl` (zero `Blob` deserialization
+ * or `URL.createObjectURL` leaks during renders) and hydrates full `Blob`s only on click.
+ */
+export function mountBenchTransferTray(
+  container: HTMLElement,
+  opts: BenchTransferTrayOptions
+): BenchTransferTrayHandle {
+  const limit = opts.limit ?? 12;
+  const title = opts.title ?? 'BRUTALBENCH TRANSFER TRAY';
+  const useLabel = opts.useLabel ?? 'USE';
+  const emptyMessage =
+    opts.emptyMessage ??
+    'No shared assets on the BRUTALBENCH bus yet. Push a plate or recipe from any sibling studio.';
+
+  let items: BenchAssetMeta[] = [];
+  let destroyed = false;
+
+  const root = document.createElement('div');
+  root.className = 'bench-tray';
+  container.replaceChildren(root);
+
+  const render = () => {
+    if (destroyed) return;
+    root.replaceChildren();
+
+    const head = document.createElement('div');
+    head.className = 'bench-tray-head';
+
+    const titleSpan = document.createElement('span');
+    titleSpan.textContent = `${title} (${items.length})`;
+    head.appendChild(titleSpan);
+
+    if (items.length > 0) {
+      const clearBtn = document.createElement('button');
+      clearBtn.type = 'button';
+      clearBtn.className = 'bench-tray-clear';
+      clearBtn.textContent = 'CLEAR';
+      clearBtn.title = 'Clear all assets from the shared Transfer Bus';
+      clearBtn.addEventListener('click', () => {
+        void clearBenchAssets().then(() => refresh());
+      });
+      head.appendChild(clearBtn);
+    }
+
+    root.appendChild(head);
+
+    if (items.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'bench-tray-empty';
+      empty.textContent = emptyMessage;
+      root.appendChild(empty);
+      return;
+    }
+
+    const list = document.createElement('div');
+    list.className = 'bench-tray-list';
+
+    for (const meta of items.slice(0, limit)) {
+      const row = document.createElement('div');
+      row.className = 'bench-tray-row';
+
+      const thumb = document.createElement('div');
+      thumb.className = 'bench-tray-thumb';
+      if (meta.thumbDataUrl) {
+        const img = document.createElement('img');
+        img.src = meta.thumbDataUrl;
+        img.alt = meta.label;
+        thumb.appendChild(img);
+      } else {
+        thumb.textContent = meta.kind === 'texture-recipe' ? 'RCP' : 'PLT';
+      }
+      row.appendChild(thumb);
+
+      const info = document.createElement('div');
+      info.className = 'bench-tray-info';
+      const ttl = document.createElement('div');
+      ttl.className = 'bench-tray-title';
+      ttl.textContent = meta.label;
+      ttl.title = meta.label;
+      const sub = document.createElement('div');
+      sub.className = 'bench-tray-meta';
+      sub.textContent = `${meta.fromApp.toUpperCase()} · ${meta.kind}`;
+      info.appendChild(ttl);
+      info.appendChild(sub);
+      row.appendChild(info);
+
+      const useBtn = document.createElement('button');
+      useBtn.type = 'button';
+      useBtn.className = 'bench-tray-use';
+      useBtn.textContent = useLabel;
+      useBtn.addEventListener('click', () => {
+        void getBenchAsset(meta.id).then((full) => {
+          if (full) void opts.onSelectAsset(full);
+        });
+      });
+      row.appendChild(useBtn);
+
+      const delBtn = document.createElement('button');
+      delBtn.type = 'button';
+      delBtn.className = 'bench-tray-del';
+      delBtn.textContent = '×';
+      delBtn.title = 'Remove from Transfer Bus';
+      delBtn.addEventListener('click', () => {
+        void deleteBenchAsset(meta.id).then(() => refresh());
+      });
+      row.appendChild(delBtn);
+
+      list.appendChild(row);
+    }
+
+    root.appendChild(list);
+  };
+
+  const refresh = async (): Promise<void> => {
+    if (destroyed) return;
+    const all = await listBenchAssetMeta();
+    if (destroyed) return;
+    items = opts.filter ? all.filter(opts.filter) : all;
+    opts.onCountChange?.(items.length);
+    render();
+  };
+
+  const unsub = subscribeBenchEvents((ev) => {
+    if (
+      ev.type === 'asset-pushed' ||
+      ev.type === 'asset-deleted' ||
+      ev.type === 'assets-cleared'
+    ) {
+      void refresh();
+    }
+  });
+
+  void refresh();
+
+  return {
+    refresh,
+    getCount: () => items.length,
+    destroy: () => {
+      destroyed = true;
+      unsub();
+      root.remove();
+    },
+  };
+}
+
+export interface BenchSendToMenuOptions {
+  currentApp: BenchAppId;
+  kind: BenchAssetKind;
+  label?: string;
+  buttonClassName?: string;
+  onSelectTarget: (targetApp: BenchAppId) => void | Promise<void>;
+}
+
+export type BenchSendToMenuElement = HTMLElement & {
+  destroy: () => void;
+};
+
+/**
+ * Creates a capability-driven `"SEND TO ▾"` dropdown listing all sibling studios in
+ * `BENCH_APPS` whose `acceptsKinds` includes `opts.kind`.
+ */
+export function createBenchSendToMenu(opts: BenchSendToMenuOptions): BenchSendToMenuElement {
+  const wrap = document.createElement('div') as unknown as BenchSendToMenuElement;
+  wrap.className = 'bench-sendto-wrap';
+
+  const trigger = document.createElement('button');
+  trigger.type = 'button';
+  trigger.className = opts.buttonClassName || 'tb-btn handoff';
+  trigger.setAttribute('aria-haspopup', 'menu');
+  trigger.setAttribute('aria-expanded', 'false');
+  trigger.textContent = opts.label ?? 'SEND TO ▾';
+
+  const menu = document.createElement('div');
+  menu.className = 'bench-sendto-menu';
+  menu.setAttribute('role', 'menu');
+
+  const setOpen = (open: boolean) => {
+    wrap.classList.toggle('open', open);
+    trigger.setAttribute('aria-expanded', open ? 'true' : 'false');
+  };
+
+  const targets = getAcceptingBenchApps(opts.kind, opts.currentApp);
+  for (const app of targets) {
+    const item = document.createElement('button');
+    item.type = 'button';
+    item.className = 'bench-sendto-item';
+    item.setAttribute('role', 'menuitem');
+    item.title = app.tagline;
+
+    const nameSpan = document.createElement('span');
+    nameSpan.textContent = app.name;
+    const arrowSpan = document.createElement('span');
+    arrowSpan.textContent = '↗';
+    item.appendChild(nameSpan);
+    item.appendChild(arrowSpan);
+
+    item.addEventListener('click', () => {
+      setOpen(false);
+      void opts.onSelectTarget(app.id);
+    });
+    menu.appendChild(item);
+  }
+
+  trigger.addEventListener('click', (ev) => {
+    ev.stopPropagation();
+    setOpen(!wrap.classList.contains('open'));
+  });
+
+  const onDocClick = (ev: MouseEvent) => {
+    if (!wrap.isConnected) {
+      wrap.destroy();
+      return;
+    }
+    if (!wrap.classList.contains('open')) return;
+    if (!wrap.contains(ev.target as Node)) setOpen(false);
+  };
+
+  const onDocKeyDown = (ev: KeyboardEvent) => {
+    if (!wrap.isConnected) {
+      wrap.destroy();
+      return;
+    }
+    if (ev.key === 'Escape' && wrap.classList.contains('open')) {
+      setOpen(false);
+      trigger.focus();
+    }
+  };
+
+  document.addEventListener('click', onDocClick);
+  document.addEventListener('keydown', onDocKeyDown);
+
+  wrap.destroy = () => {
+    document.removeEventListener('click', onDocClick);
+    document.removeEventListener('keydown', onDocKeyDown);
+  };
+
+  wrap.appendChild(trigger);
+  wrap.appendChild(menu);
+  return wrap;
+}

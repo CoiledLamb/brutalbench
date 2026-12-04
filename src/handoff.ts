@@ -123,6 +123,17 @@ export function openOrFocusStudioWindow(
 
   if (isSameOriginUrl(targetUrl)) {
     try {
+      const targetResolved = new URL(targetUrl, window.location.href);
+      if (window.name === winName) {
+        const fallbackWin = window.open(targetUrl, '_blank');
+        try {
+          fallbackWin?.focus();
+        } catch {
+          // Ignore focus restrictions
+        }
+        return { opened: Boolean(fallbackWin), reusedExistingTab: false };
+      }
+
       const probe = window.open('', winName);
       if (!probe) {
         return { opened: false, reusedExistingTab: false };
@@ -134,8 +145,14 @@ export function openOrFocusStudioWindow(
           probe.focus();
           return { opened: true, reusedExistingTab: false };
         }
+        const probeResolved = new URL(href, window.location.href);
+        if (probeResolved.pathname === targetResolved.pathname) {
+          probe.focus();
+          return { opened: true, reusedExistingTab: true };
+        }
+        probe.location.href = targetUrl;
         probe.focus();
-        return { opened: true, reusedExistingTab: true };
+        return { opened: true, reusedExistingTab: false };
       }
     } catch {
       // Fall back to direct window.open if cross-window inspection throws
@@ -180,11 +197,12 @@ export function createStudioBusController(
 
   if (typeof window !== 'undefined') {
     try {
-      if (window.name && window.name.trim()) {
-        windowName = window.name.trim();
-      } else {
+      const cur = (window.name || '').trim();
+      if (!cur || cur.startsWith('brutalbench-')) {
         window.name = canonicalWinName;
         windowName = canonicalWinName;
+      } else {
+        windowName = cur;
       }
     } catch {
       // Ignore sandboxed window.name restrictions
@@ -221,17 +239,23 @@ export function createStudioBusController(
     hashParams?: Record<string, string>
   ): BenchReturnContext | null {
     const rawFrom = hashParams?.from || asset?.fromApp;
-    if (!rawFrom || rawFrom === opts.appId) {
-      return returnContext;
+    const explicitOriginSession =
+      hashParams?.session || asset?.replyToSessionId || asset?.sessionId;
+    if (!rawFrom || rawFrom === opts.appId || !explicitOriginSession) {
+      return null;
     }
 
-    const nextSession = hashParams?.session || asset?.sessionId || returnContext?.sessionId;
-    const nextWin = hashParams?.win || returnContext?.windowName || getStudioWindowName(rawFrom);
+    const sameOriginApp = returnContext?.fromApp === rawFrom ? returnContext : null;
+    const nextWin =
+      hashParams?.win ||
+      asset?.originWindowName ||
+      sameOriginApp?.windowName ||
+      getStudioWindowName(rawFrom);
 
     returnContext = {
       fromApp: rawFrom,
       fromAppName: resolveAppDisplayName(rawFrom),
-      ...(nextSession ? { sessionId: nextSession } : {}),
+      sessionId: explicitOriginSession,
       ...(nextWin ? { windowName: nextWin } : {}),
       ...(asset?.kind ? { incomingKind: asset.kind } : {}),
       ...(asset?.label ? { incomingLabel: asset.label } : {}),
@@ -323,11 +347,17 @@ export function createStudioBusController(
     const expectReturn = Boolean(sendOpts?.expectReturn);
     const openTab = sendOpts?.openTab ?? true;
 
+    const originSession = input.replyToSessionId ?? sessionId;
     const asset = await putBenchAsset({
       ...input,
       fromApp: opts.appId,
       toApp: targetApp,
-      ...(expectReturn ? { sessionId: input.sessionId ?? sessionId } : {}),
+      ...(expectReturn
+        ? {
+            replyToSessionId: originSession,
+            originWindowName: input.originWindowName ?? windowName,
+          }
+        : {}),
     });
 
     // Prevent echoing our own outbound asset if any hash/channel listener sees it
@@ -338,7 +368,7 @@ export function createStudioBusController(
       from: opts.appId,
       ...(expectReturn
         ? {
-            session: asset.sessionId ?? sessionId,
+            session: originSession,
             win: windowName,
           }
         : {}),

@@ -1,4 +1,14 @@
-export type BenchPaletteId =
+import type { BenchAppId } from './apps';
+import {
+  type StoredBenchPalette,
+  createBenchId,
+  deleteBenchPalette,
+  listBenchPalettes,
+  putBenchPalette,
+  subscribeBenchEvents,
+} from './bus';
+
+export type BuiltinBenchPaletteId =
   | 'paper-ink'
   | 'noir-chalk'
   | 'stark-bw'
@@ -12,6 +22,8 @@ export type BenchPaletteId =
   | 'acid-lime'
   | 'phosphor-cyan';
 
+export type BenchPaletteId = BuiltinBenchPaletteId | (string & {});
+
 export interface BenchPaletteSpec {
   id: BenchPaletteId;
   name: string;
@@ -19,6 +31,8 @@ export interface BenchPaletteSpec {
   tones: [string, string, string, string];
   spotInk?: string;
   isLightInk?: boolean;
+  isCustom?: boolean;
+  fromApp?: BenchAppId;
   previewBg: string;
   previewFg: string;
 }
@@ -137,6 +151,131 @@ export const BENCH_PALETTES: BenchPaletteSpec[] = [
   },
 ];
 
+const hydratedCustomPalettes = new Map<string, BenchPaletteSpec>();
+
+function parseHexRgb(hex: string): { r: number; g: number; b: number; lum: number; chroma: number } {
+  const clean = hex.trim().replace(/^#/, '');
+  const full =
+    clean.length === 3
+      ? `${clean[0]}${clean[0]}${clean[1]}${clean[1]}${clean[2]}${clean[2]}`
+      : clean.padEnd(6, '0').slice(0, 6);
+  const num = Number.parseInt(full, 16);
+  if (!Number.isFinite(num)) {
+    return { r: 16, g: 16, b: 16, lum: 0.06, chroma: 0 };
+  }
+  const r = (num >> 16) & 255;
+  const g = (num >> 8) & 255;
+  const b = num & 255;
+  const lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+  const chroma = (Math.max(r, g, b) - Math.min(r, g, b)) / 255;
+  return { r, g, b, lum, chroma };
+}
+
+function normalizeHex(hex: string): string {
+  const { r, g, b } = parseHexRgb(hex);
+  const toHex = (n: number) => n.toString(16).padStart(2, '0').toUpperCase();
+  return `#${toHex(r)}${toHex(g)}${toHex(b)}`;
+}
+
+/**
+ * Resolves any built-in or hydrated custom bus palette by ID (falling back to `paper-ink`).
+ */
 export function getBenchPalette(id: string): BenchPaletteSpec {
-  return BENCH_PALETTES.find((p) => p.id === id) ?? BENCH_PALETTES[0];
+  return (
+    hydratedCustomPalettes.get(id) ??
+    BENCH_PALETTES.find((p) => p.id === id) ??
+    BENCH_PALETTES[0]
+  );
+}
+
+/** Returns built-in palettes followed by any custom palettes synced on the Transfer Bus. */
+export function getAllBenchPalettes(): BenchPaletteSpec[] {
+  return [...BENCH_PALETTES, ...Array.from(hydratedCustomPalettes.values())];
+}
+
+export async function hydrateBenchPalettes(): Promise<BenchPaletteSpec[]> {
+  const stored = await listBenchPalettes();
+  hydratedCustomPalettes.clear();
+  for (const p of stored) {
+    hydratedCustomPalettes.set(p.id, {
+      ...p,
+      isCustom: true,
+    });
+  }
+  return getAllBenchPalettes();
+}
+
+/**
+ * Converts a set of sampled hex swatches (such as Bricoleur's 5-tone archival photo
+ * swatches) into a print-ready `StoredBenchPalette` (assigning paper stock to the
+ * lightest swatch, 4 progressive ink tones, and the highest-chroma swatch as `spotInk`),
+ * stores it on the shared bus, and broadcasts `palette-updated` to all open studios.
+ */
+export async function publishSwatchesAsBenchPalette(
+  label: string,
+  swatches: string[],
+  fromApp?: BenchAppId
+): Promise<BenchPaletteSpec> {
+  const normalized = (swatches.length > 0 ? swatches : ['#0D0D0C', '#4A4843', '#848077', '#C8C6BF', '#EBE7DF'])
+    .map(normalizeHex);
+
+  const sortedByLum = [...normalized].sort((a, b) => parseHexRgb(a).lum - parseHexRgb(b).lum);
+  while (sortedByLum.length < 5) {
+    sortedByLum.push(sortedByLum[sortedByLum.length - 1] ?? '#EBE7DF');
+  }
+
+  const paperBg = sortedByLum[sortedByLum.length - 1];
+  const inkCandidates = sortedByLum.slice(0, 4) as [string, string, string, string];
+
+  let spotInk = inkCandidates[1];
+  let bestChroma = -1;
+  for (const hex of inkCandidates) {
+    const { chroma } = parseHexRgb(hex);
+    if (chroma > bestChroma) {
+      bestChroma = chroma;
+      spotInk = hex;
+    }
+  }
+
+  const cleanName =
+    label
+      .replace(/^PALETTE\s*\/\/\s*/i, '')
+      .trim()
+      .toUpperCase()
+      .slice(0, 22) || 'FORAGED STOCK';
+
+  const id = createBenchId('pal');
+  const stored: StoredBenchPalette = {
+    id,
+    name: `${cleanName} ★`,
+    bg: paperBg,
+    tones: inkCandidates,
+    spotInk,
+    isLightInk: false,
+    previewBg: paperBg,
+    previewFg: inkCandidates[0],
+    fromApp,
+    addedAt: Date.now(),
+  };
+
+  hydratedCustomPalettes.set(id, { ...stored, isCustom: true });
+  await putBenchPalette(stored);
+  return { ...stored, isCustom: true };
+}
+
+export async function removeCustomBenchPalette(id: string): Promise<BenchPaletteSpec[]> {
+  hydratedCustomPalettes.delete(id);
+  await deleteBenchPalette(id);
+  return getAllBenchPalettes();
+}
+
+export function subscribeBenchPalettes(
+  onChange: (palettes: BenchPaletteSpec[]) => void
+): () => void {
+  void hydrateBenchPalettes().then(onChange);
+  return subscribeBenchEvents((ev) => {
+    if (ev.type === 'palette-updated') {
+      void hydrateBenchPalettes().then(onChange);
+    }
+  });
 }

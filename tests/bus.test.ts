@@ -20,6 +20,14 @@ import {
   stripBenchHashParams,
   subscribeBenchEvents,
 } from '../src/bus';
+import { getAcceptingBenchApps, resolveSiblingUrl } from '../src/apps';
+import { getBenchBrandLockup } from '../src/mascots';
+import {
+  getAllBenchPalettes,
+  getBenchPalette,
+  publishSwatchesAsBenchPalette,
+  removeCustomBenchPalette,
+} from '../src/palettes';
 
 /* ==================== DETERMINISTIC IN-MEMORY IDB v2 MOCK ==================== */
 
@@ -553,3 +561,146 @@ test('createStudioBusController deduplicates #bench + broadcast, routes Geometer
   assert.equal(ret.focusedOriginTab, true);
   assert.equal(existingTabFocused, true);
 });
+
+test('publishSwatchesAsBenchPalette, getAcceptingBenchApps, and getBenchBrandLockup work across suite contracts', async (t) => {
+  const mockIdb = new MockIDBFactory();
+  const prevIdb = (globalThis as Record<string, unknown>).indexedDB;
+  (globalThis as Record<string, unknown>).indexedDB = mockIdb;
+
+  t.after(async () => {
+    await resetBenchBusConnection();
+    (globalThis as Record<string, unknown>).indexedDB = prevIdb;
+  });
+
+  await resetBenchBusConnection();
+
+  // Capability-driven routing includes all 3 siblings for `plate-image`
+  const plateTargets = getAcceptingBenchApps('plate-image', 'mimeographist').map((a) => a.id);
+  assert.deepEqual(plateTargets, ['tesselator', 'bricoleur', 'geometer']);
+
+  // Brand lockup rewrites CSS classes cleanly for studio topbars
+  const geoBrand = getBenchBrandLockup('geometer');
+  assert.ok(geoBrand?.mascot.includes('class="brand-mascot"'));
+  assert.ok(geoBrand?.wordmark.includes('class="brand-wordmark"'));
+
+  // Sampled swatches publish to shared palette store and resolve via getBenchPalette()
+  const published = await publishSwatchesAsBenchPalette(
+    'PALETTE // BOTANICAL FERN',
+    ['#EAE3D2', '#1B1916', '#B53826', '#7F7768', '#4A443A'],
+    'bricoleur'
+  );
+  assert.equal(published.bg, '#EAE3D2', 'Lightest swatch becomes paper stock');
+  assert.equal(published.tones[0], '#1B1916', 'Darkest swatch becomes primary key ink');
+  assert.equal(published.spotInk, '#B53826', 'Highest-chroma swatch becomes Risograph spot ink');
+  assert.equal(getBenchPalette(published.id).name, 'BOTANICAL FERN ★');
+  assert.ok(getAllBenchPalettes().some((p) => p.id === published.id));
+
+  await removeCustomBenchPalette(published.id);
+  assert.equal(getAllBenchPalettes().some((p) => p.id === published.id), false);
+});
+
+test('window.name updates across same-tab switcher navigation, one-way pushes omit returnContext, and standalone dev ports resolve cleanly', async (t) => {
+  const mockIdb = new MockIDBFactory();
+  const prevIdb = (globalThis as Record<string, unknown>).indexedDB;
+  const prevWin = (globalThis as Record<string, unknown>).window;
+  (globalThis as Record<string, unknown>).indexedDB = mockIdb;
+
+  t.after(async () => {
+    await resetBenchBusConnection();
+    (globalThis as Record<string, unknown>).indexedDB = prevIdb;
+    (globalThis as Record<string, unknown>).window = prevWin;
+  });
+
+  await resetBenchBusConnection();
+
+  // 1. Standalone Vite dev port (:5174/) falls back to sibling's Vite dev port (:5175/)
+  const standaloneWin = {
+    name: 'brutalbench-mimeographist', // stale name from prior same-tab switcher navigation
+    opener: null,
+    location: {
+      href: 'http://localhost:5174/',
+      protocol: 'http:',
+      hostname: 'localhost',
+      port: '5174',
+      origin: 'http://localhost:5174',
+      pathname: '/',
+      search: '',
+      hash: '',
+    },
+    history: { replaceState: () => {} },
+    localStorage: { getItem: () => null, setItem: () => {} },
+    addEventListener: () => {},
+    removeEventListener: () => {},
+    open: () => null,
+  };
+  (globalThis as Record<string, unknown>).window = standaloneWin;
+
+  assert.equal(resolveSiblingUrl('tesselator'), 'http://localhost:5175/');
+
+  // Same-origin proxy (:5170/bricoleur/) preserves relative ../tesselator/
+  standaloneWin.location.href = 'http://localhost:5170/bricoleur/';
+  standaloneWin.location.port = '5170';
+  standaloneWin.location.origin = 'http://localhost:5170';
+  standaloneWin.location.pathname = '/bricoleur/';
+  assert.equal(resolveSiblingUrl('tesselator'), 'http://localhost:5170/tesselator/');
+
+  // 2. Controller overwrites stale `brutalbench-*` window.name on boot
+  const receivedContexts: Array<string | null> = [];
+  const bricCtrl = createStudioBusController({
+    appId: 'bricoleur',
+    onReceiveAsset: (_asset, info) => {
+      receivedContexts.push(info.returnContext ? `${info.returnContext.fromApp}:${info.returnContext.windowName}` : null);
+    },
+  });
+  t.after(() => bricCtrl.destroy());
+  await bricCtrl.init();
+  assert.equal(standaloneWin.name, 'brutalbench-bricoleur');
+
+  // 3. One-way broadcast from sibling tab (no sessionId) must NOT populate a spurious returnContext
+  const oneWay = await putBenchAsset({
+    kind: 'plate-image',
+    fromApp: 'geometer',
+    toApp: 'bricoleur',
+    label: 'ONE WAY WIREFRAME',
+    blob: new Blob(['<svg/>'], { type: 'image/svg+xml' }),
+  });
+
+  const peerTabChannel = new BroadcastChannel('brutalbench-v1');
+  t.after(() => peerTabChannel.close());
+  peerTabChannel.postMessage({
+    type: 'asset-pushed',
+    id: oneWay.id,
+    fromApp: 'geometer',
+    toApp: 'bricoleur',
+    kind: 'plate-image',
+    timestamp: oneWay.createdAt,
+  } satisfies BenchBusEvent);
+
+  await new Promise((r) => setTimeout(r, 25));
+  assert.deepEqual(receivedContexts, [null]);
+  assert.equal(bricCtrl.getReturnContext(), null);
+
+  // 4. Round-trip broadcast to an already-open editor delivers cleanly via replyToSessionId
+  const roundTrip = await putBenchAsset({
+    kind: 'plate-image',
+    fromApp: 'geometer',
+    toApp: 'bricoleur',
+    replyToSessionId: 'geo-rt-7',
+    originWindowName: 'brutalbench-geometer',
+    label: 'ROUND TRIP WIREFRAME',
+    blob: new Blob(['<svg/>'], { type: 'image/svg+xml' }),
+  });
+  peerTabChannel.postMessage({
+    type: 'asset-pushed',
+    id: roundTrip.id,
+    fromApp: 'geometer',
+    toApp: 'bricoleur',
+    kind: 'plate-image',
+    timestamp: roundTrip.createdAt,
+  } satisfies BenchBusEvent);
+
+  await new Promise((r) => setTimeout(r, 25));
+  assert.deepEqual(receivedContexts, [null, 'geometer:brutalbench-geometer']);
+});
+
+

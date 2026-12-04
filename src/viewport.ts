@@ -1,3 +1,5 @@
+import { isEditableTarget } from './shortcuts';
+
 export interface ViewportState {
   zoom: number;
   panX: number;
@@ -32,11 +34,16 @@ export function createViewportController(opts: ViewportControllerOptions): Viewp
 
   const state: ViewportState = { zoom: 0.7, panX: 0, panY: 0 };
   let spaceDown = false;
-  let dragging = false;
+  let activePointerId: number | null = null;
   let dragStartX = 0;
   let dragStartY = 0;
   let startPanX = 0;
   let startPanY = 0;
+
+  const touchPoints = new Map<number, { x: number; y: number }>();
+  let pinchPrevDist = 0;
+  let pinchPrevMidX = 0;
+  let pinchPrevMidY = 0;
 
   const clampZoom = (z: number) => Math.max(minZoom, Math.min(maxZoom, z));
 
@@ -59,22 +66,61 @@ export function createViewportController(opts: ViewportControllerOptions): Viewp
     apply();
   };
 
-  const onWheel = (ev: WheelEvent) => {
-    ev.preventDefault();
+  const zoomAroundStagePoint = (clientX: number, clientY: number, nextZoomRaw: number) => {
     const rect = opts.stageEl.getBoundingClientRect();
-    const cx = ev.clientX - rect.left - rect.width * 0.5;
-    const cy = ev.clientY - rect.top - rect.height * 0.5;
+    const cx = clientX - rect.left - rect.width * 0.5;
+    const cy = clientY - rect.top - rect.height * 0.5;
     const prevZoom = state.zoom;
-    const factor = Math.exp(-ev.deltaY * 0.0014);
-    const nextZoom = clampZoom(prevZoom * factor);
+    const nextZoom = clampZoom(nextZoomRaw);
     const ratio = nextZoom / prevZoom;
     state.panX = cx - (cx - state.panX) * ratio;
     state.panY = cy - (cy - state.panY) * ratio;
     state.zoom = nextZoom;
+  };
+
+  const onWheel = (ev: WheelEvent) => {
+    ev.preventDefault();
+    const speed = ev.ctrlKey ? 0.0045 : 0.0014;
+    const factor = Math.exp(-ev.deltaY * speed);
+    zoomAroundStagePoint(ev.clientX, ev.clientY, state.zoom * factor);
     apply();
   };
 
+  const syncPinchBaseline = () => {
+    const pts = Array.from(touchPoints.values());
+    if (pts.length < 2) return;
+    pinchPrevDist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+    pinchPrevMidX = (pts[0].x + pts[1].x) * 0.5;
+    pinchPrevMidY = (pts[0].y + pts[1].y) * 0.5;
+  };
+
+  const releaseActivePointer = () => {
+    if (activePointerId !== null) {
+      try {
+        if (opts.stageEl.hasPointerCapture(activePointerId)) {
+          opts.stageEl.releasePointerCapture(activePointerId);
+        }
+      } catch {
+        // Ignore release errors
+      }
+      activePointerId = null;
+    }
+    opts.stageEl.style.cursor = spaceDown ? 'grab' : '';
+  };
+
   const onPointerDown = (ev: PointerEvent) => {
+    if (ev.pointerType === 'touch') {
+      touchPoints.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+      if (touchPoints.size === 2) {
+        releaseActivePointer();
+        syncPinchBaseline();
+        return;
+      }
+      if (touchPoints.size > 2) return;
+    }
+
+    if (activePointerId !== null) return;
+
     const isMiddle = ev.button === 1;
     const isSpaceLeft = ev.button === 0 && spaceDown;
     const isStageBg = ev.button === 0 && ev.target === opts.stageEl;
@@ -82,43 +128,82 @@ export function createViewportController(opts: ViewportControllerOptions): Viewp
     if (opts.canStartPan && !opts.canStartPan(ev)) return;
 
     ev.preventDefault();
-    dragging = true;
+    activePointerId = ev.pointerId;
     dragStartX = ev.clientX;
     dragStartY = ev.clientY;
     startPanX = state.panX;
     startPanY = state.panY;
-    opts.stageEl.setPointerCapture(ev.pointerId);
+    try {
+      opts.stageEl.setPointerCapture(ev.pointerId);
+    } catch {
+      // Ignore synthetic pointer events
+    }
     opts.stageEl.style.cursor = 'grabbing';
   };
 
   const onPointerMove = (ev: PointerEvent) => {
-    if (!dragging) return;
+    if (ev.pointerType === 'touch' && touchPoints.has(ev.pointerId)) {
+      touchPoints.set(ev.pointerId, { x: ev.clientX, y: ev.clientY });
+      if (touchPoints.size >= 2) {
+        const pts = Array.from(touchPoints.values());
+        const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+        const midX = (pts[0].x + pts[1].x) * 0.5;
+        const midY = (pts[0].y + pts[1].y) * 0.5;
+        if (pinchPrevDist > 4 && dist > 4) {
+          zoomAroundStagePoint(midX, midY, state.zoom * (dist / pinchPrevDist));
+          state.panX += midX - pinchPrevMidX;
+          state.panY += midY - pinchPrevMidY;
+          apply();
+        }
+        pinchPrevDist = dist;
+        pinchPrevMidX = midX;
+        pinchPrevMidY = midY;
+        return;
+      }
+    }
+
+    if (activePointerId === null || ev.pointerId !== activePointerId) return;
     state.panX = startPanX + (ev.clientX - dragStartX);
     state.panY = startPanY + (ev.clientY - dragStartY);
     apply();
   };
 
   const endPan = (ev: PointerEvent) => {
-    if (!dragging) return;
-    dragging = false;
-    if (opts.stageEl.hasPointerCapture(ev.pointerId)) {
-      opts.stageEl.releasePointerCapture(ev.pointerId);
+    if (ev.pointerType === 'touch') {
+      touchPoints.delete(ev.pointerId);
+      if (touchPoints.size >= 2) {
+        syncPinchBaseline();
+      } else {
+        pinchPrevDist = 0;
+      }
     }
-    opts.stageEl.style.cursor = spaceDown ? 'grab' : '';
+    if (activePointerId !== null && ev.pointerId === activePointerId) {
+      releaseActivePointer();
+    }
   };
 
   const onKeyDown = (ev: KeyboardEvent) => {
-    if (ev.code === 'Space' && !isInputNode(ev.target)) {
+    if (ev.code === 'Space' && !isEditableTarget(ev.target)) {
+      if (!(ev.target instanceof HTMLButtonElement)) {
+        ev.preventDefault();
+      }
       spaceDown = true;
-      if (!dragging) opts.stageEl.style.cursor = 'grab';
+      if (activePointerId === null) opts.stageEl.style.cursor = 'grab';
     }
   };
 
   const onKeyUp = (ev: KeyboardEvent) => {
     if (ev.code === 'Space') {
       spaceDown = false;
-      if (!dragging) opts.stageEl.style.cursor = '';
+      if (activePointerId === null) opts.stageEl.style.cursor = '';
     }
+  };
+
+  const onWindowBlur = () => {
+    spaceDown = false;
+    touchPoints.clear();
+    pinchPrevDist = 0;
+    releaseActivePointer();
   };
 
   opts.stageEl.addEventListener('wheel', onWheel, { passive: false });
@@ -128,6 +213,7 @@ export function createViewportController(opts: ViewportControllerOptions): Viewp
   opts.stageEl.addEventListener('pointercancel', endPan);
   window.addEventListener('keydown', onKeyDown);
   window.addEventListener('keyup', onKeyUp);
+  window.addEventListener('blur', onWindowBlur);
 
   return {
     getState: () => ({ ...state }),
@@ -149,12 +235,7 @@ export function createViewportController(opts: ViewportControllerOptions): Viewp
       opts.stageEl.removeEventListener('pointercancel', endPan);
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', onWindowBlur);
     },
   };
-}
-
-function isInputNode(target: EventTarget | null): boolean {
-  if (!(target instanceof HTMLElement)) return false;
-  const tag = target.tagName;
-  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable;
 }
