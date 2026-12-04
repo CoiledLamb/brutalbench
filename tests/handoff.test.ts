@@ -236,7 +236,7 @@ test('one tab per studio: an already-open target gets the asset by broadcast, no
   const ev = pushed.find((e) => e.id === res.asset.id);
   assert.ok(ev, 'asset was broadcast');
   assert.equal(ev.toApp, 'geometer');
-  assert.equal(studioSendToast('geometer', res), 'GEOMETER IS OPEN · IT HAS IT ✓');
+  assert.equal(studioSendToast('geometer', res), 'SENT TO OPEN GEOMETER TAB ✓');
 
   // the presence-aware reservation agrees
   assert.equal(ctrl.reserveStudioWindow('geometer').alreadyOpen, true);

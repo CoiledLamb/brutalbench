@@ -140,7 +140,7 @@ function resolveAppDisplayName(appId: BenchAppId): string {
  */
 export function studioSendToast(targetApp: BenchAppId, res: Pick<StudioBusSendResult, 'deliveredToOpenTab'>): string {
   const name = resolveAppDisplayName(targetApp);
-  return res.deliveredToOpenTab ? `${name} IS OPEN · IT HAS IT ✓` : `SENT TO ${name} ↗`;
+  return res.deliveredToOpenTab ? `SENT TO OPEN ${name} TAB ✓` : `SENT TO ${name} ↗`;
 }
 
 function isSameOriginUrl(targetUrl: string): boolean {
