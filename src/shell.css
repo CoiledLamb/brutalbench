@@ -420,7 +420,7 @@
   align-items: center;
   justify-content: center;
   overflow: hidden;
-  font-size: 8px;
+  font-size: 9px;
   color: var(--ink-muted);
 }
 
@@ -844,8 +844,8 @@
 .bench-slider:hover::-moz-range-thumb {
   background: var(--accent-paper-hover);
 }
+/* the global 2px inset focus ring would sit on the thumb; draw it just outside instead */
 .bench-slider:focus-visible {
-  outline: 1px solid var(--accent-signal);
   outline-offset: 2px;
 }
 .bench-slider:disabled {
@@ -891,10 +891,6 @@
   color: var(--ink-primary);
   box-shadow: inset 0 -2px 0 var(--ink-primary);
 }
-.bench-seg-btn:focus-visible {
-  outline: 1px solid var(--accent-signal);
-  outline-offset: -2px;
-}
 .bench-seg-btn:disabled {
   opacity: 0.45;
   cursor: default;
@@ -926,10 +922,6 @@
   font-family: var(--font-mono);
   text-align: left;
   cursor: pointer;
-}
-.bench-section-toggle:focus-visible {
-  outline: 1px solid var(--accent-signal);
-  outline-offset: -1px;
 }
 .bench-section-num {
   font-size: 10px;
@@ -999,10 +991,6 @@
 .bench-micro-btn:hover {
   border-color: var(--ink-primary);
   color: var(--ink-primary);
-}
-.bench-micro-btn:focus-visible {
-  outline: 1px solid var(--accent-signal);
-  outline-offset: 1px;
 }
 
 @media (pointer: coarse) {

@@ -87,8 +87,9 @@ button:focus-visible,
 select:focus-visible,
 input:focus-visible,
 textarea:focus-visible {
-  outline: 1px solid var(--ink-primary);
-  outline-offset: -1px;
+  /* 2px, square, ink, drawn inside the control so it never clips or shifts layout */
+  outline: 2px solid var(--ink-primary);
+  outline-offset: -2px;
 }
 
 /* ==================== UNIFIED BRUTALIST SCROLLBARS ==================== */
