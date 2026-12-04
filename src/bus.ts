@@ -67,9 +67,17 @@ export interface StoredBenchFont {
   addedAt: number;
 }
 
-export interface StoredBenchPalette extends Omit<BenchPaletteSpec, 'id'> {
+/**
+ * A custom palette as stored in IndexedDB. Records written since palette v2 carry the
+ * ramp fields and the legacy fields together; older records only have the legacy ones,
+ * so every v2 field is optional here.
+ */
+export interface StoredBenchPalette extends Omit<BenchPaletteSpec, 'id' | 'ground' | 'ramp' | 'isCustom'> {
   id: string;
   fromApp?: BenchAppId;
+  ground?: string | null;
+  ramp?: BenchPaletteSpec['ramp'];
+  isCustom?: boolean;
   addedAt: number;
 }
 

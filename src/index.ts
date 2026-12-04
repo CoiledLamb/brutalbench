@@ -1,5 +1,6 @@
 export * from './apps';
 export * from './palettes';
+export * from './palette-editor';
 export * from './formats';
 export * from './theme';
 export * from './bus';
@@ -10,6 +11,8 @@ export * from './tray';
 export * from './viewport';
 export * from './shortcuts';
 export * from './commands';
-export * from './palette';
+export * from './command-palette';
 export * from './toast';
 export * from './io';
+export * from './prng';
+export * from './zip';

@@ -9,7 +9,7 @@ import {
   popBenchEscape,
   pushBenchEscape,
 } from '../src/commands';
-import { fuzzyScore, rankBenchCommands } from '../src/palette';
+import { fuzzyScore, rankBenchCommands } from '../src/command-palette';
 
 const key = (k: string, extra: Partial<KeyboardEvent> = {}) =>
   ({ key: k, code: '', ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, ...extra }) as KeyboardEvent;

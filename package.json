@@ -33,11 +33,15 @@
     "./viewport": "./src/viewport.ts",
     "./shortcuts": "./src/shortcuts.ts",
     "./commands": "./src/commands.ts",
-    "./palette": "./src/palette.ts",
+    "./command-palette": "./src/command-palette.ts",
     "./toast": "./src/toast.ts",
     "./formats": "./src/formats.ts",
     "./palettes": "./src/palettes.ts",
+    "./ramp": "./src/ramp.ts",
+    "./palette-editor": "./src/palette-editor.ts",
     "./io": "./src/io.ts",
+    "./prng": "./src/prng.ts",
+    "./zip": "./src/zip.ts",
     ".": "./src/index.ts"
   },
   "devDependencies": {
