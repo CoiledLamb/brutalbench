@@ -11,3 +11,4 @@ export * from './viewport';
 export * from './shortcuts';
 export * from './toast';
 export * from './io';
+export * from './prng';

@@ -18,6 +18,7 @@ Shared zero-dependency design tokens, brutalist studio chrome, canonical print f
 - `brutalbench/shortcuts` — Typing-safe keyboard shortcut helper.
 - `brutalbench/toast` — Accessible HUD toast (`aria-live="polite"`) and drag-and-drop overlay primitives.
 - `brutalbench/io` — Blob/text download and clipboard helpers.
+- `brutalbench/prng` — Seeded randomness for every studio: `PRNG` (Mulberry32), `hashString` (FNV-1a), `Noise2D` (simplex fbm / ridged / worley / curl / domain warp), `randomSeedString(prefix)`. Moved verbatim from mimeographist; `tests/prng.test.ts` pins its output so saved seeds never drift.
 
 ## Local Suite Commands
 
