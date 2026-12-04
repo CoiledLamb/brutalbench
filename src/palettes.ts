@@ -18,6 +18,7 @@ import {
   putBenchPalette,
   subscribeBenchEvents,
 } from './bus';
+import { BENCH_PALETTE_LIBRARY } from './palette-library';
 
 export type BuiltinBenchPaletteId =
   | 'paper-ink'
@@ -199,6 +200,17 @@ export function benchPaletteToStored(p: BenchPalette, addedAt = Date.now()): Sto
   return { ...rest, id: spec.id, addedAt };
 }
 
+let libraryCache: Map<string, BenchPaletteSpec> | null = null;
+function libraryById(): Map<string, BenchPaletteSpec> {
+  if (!libraryCache) libraryCache = new Map(BENCH_PALETTE_LIBRARY.map((p) => [p.id, toBenchPaletteSpec(p)]));
+  return libraryCache;
+}
+
+/** The full library (built-ins first, then the expanded families), as specs. */
+export function getBenchPaletteLibrary(): BenchPaletteSpec[] {
+  return [...BENCH_PALETTES, ...libraryById().values()];
+}
+
 /**
  * Resolves any built-in or hydrated custom bus palette by ID (falling back to `paper-ink`).
  */
@@ -206,6 +218,7 @@ export function getBenchPalette(id: string): BenchPaletteSpec {
   return (
     hydratedCustomPalettes.get(id) ??
     BENCH_PALETTES.find((p) => p.id === id) ??
+    libraryById().get(id) ??
     BENCH_PALETTES[0]
   );
 }
@@ -307,3 +320,4 @@ export function subscribeBenchPalettes(
 }
 
 export * from './ramp';
+export { BENCH_PALETTE_LIBRARY, BENCH_PALETTE_FAMILIES } from './palette-library';

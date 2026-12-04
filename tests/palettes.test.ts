@@ -189,3 +189,19 @@ test('stored records: v2 writes keep legacy fields for older studio builds', () 
   assert.equal(back.name, 'DUSK ★');
   assert.equal(back.spotInk, '#E04E39');
 });
+
+test('library: unique ids, valid ramps, resolvable by id', async () => {
+  const { BENCH_PALETTE_LIBRARY, BENCH_PALETTE_FAMILIES, getBenchPalette, getBenchPaletteLibrary } = await import('../src/palettes');
+  const ids = new Set(BENCH_PALETTE_DEFS.map((p) => p.id));
+  for (const p of BENCH_PALETTE_LIBRARY) {
+    assert.ok(!ids.has(p.id), `duplicate id ${p.id}`);
+    ids.add(p.id);
+    assert.ok(p.ramp.length >= 2 && p.ramp.length <= RAMP_MAX_STOPS, p.id);
+    assert.ok((p.spots ?? []).length <= 2, p.id);
+    assert.ok((BENCH_PALETTE_FAMILIES as readonly string[]).includes(p.family!), `${p.id} family`);
+    for (const s of p.ramp) assert.ok(/^#[0-9A-F]{6}$/.test(s.color), `${p.id} ${s.color}`);
+    assert.equal(getBenchPalette(p.id).id, p.id);
+    assert.equal(getBenchPalette(p.id).tones.length, 4);
+  }
+  assert.equal(getBenchPaletteLibrary().length, BENCH_PALETTE_DEFS.length + BENCH_PALETTE_LIBRARY.length);
+});
