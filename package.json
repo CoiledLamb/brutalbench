@@ -32,6 +32,8 @@
     "./tray": "./src/tray.ts",
     "./viewport": "./src/viewport.ts",
     "./shortcuts": "./src/shortcuts.ts",
+    "./commands": "./src/commands.ts",
+    "./palette": "./src/palette.ts",
     "./toast": "./src/toast.ts",
     "./formats": "./src/formats.ts",
     "./palettes": "./src/palettes.ts",

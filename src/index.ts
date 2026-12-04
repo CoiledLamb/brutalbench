@@ -9,5 +9,7 @@ export * from './switcher';
 export * from './tray';
 export * from './viewport';
 export * from './shortcuts';
+export * from './commands';
+export * from './palette';
 export * from './toast';
 export * from './io';
