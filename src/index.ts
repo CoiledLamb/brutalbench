@@ -16,3 +16,4 @@ export * from './toast';
 export * from './io';
 export * from './prng';
 export * from './zip';
+export * from './vectorizer';
