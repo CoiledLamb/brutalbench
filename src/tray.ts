@@ -1,4 +1,4 @@
-import { type BenchAppId, type BenchAssetKind, getAcceptingBenchApps } from './apps';
+import { type BenchAppId, type BenchAssetKind, findBenchApp, getAcceptingBenchApps } from './apps';
 import {
   type BenchAsset,
   type BenchAssetMeta,
@@ -15,6 +15,12 @@ export interface BenchTransferTrayOptions {
   title?: string;
   /** Maximum items displayed in the list (defaults to 12) */
   limit?: number;
+  /**
+   * `'inbox'` (default) lists only assets sent to `currentApp` (plus untargeted pushes
+   * from other studios); `'all'` lists the whole shared shelf. The viewer can switch
+   * with the header toggle, and their choice is remembered per studio.
+   */
+  scope?: BenchTrayScope;
   /** Optional predicate to filter displayed metadata entries */
   filter?: (meta: BenchAssetMeta) => boolean;
   /** Label for the primary row action button (defaults to `'USE'`) */
@@ -27,10 +33,33 @@ export interface BenchTransferTrayOptions {
   onCountChange?: (count: number) => void;
 }
 
+export type BenchTrayScope = 'inbox' | 'all';
+
 export interface BenchTransferTrayHandle {
   refresh: () => Promise<void>;
   getCount: () => number;
+  getScope: () => BenchTrayScope;
+  setScope: (scope: BenchTrayScope) => void;
   destroy: () => void;
+}
+
+function trayScopeKey(app: BenchAppId): string {
+  return `brutalbench-tray-scope-${app}`;
+}
+
+function readSavedTrayScope(app: BenchAppId): BenchTrayScope | null {
+  try {
+    const v = window.localStorage.getItem(trayScopeKey(app));
+    return v === 'inbox' || v === 'all' ? v : null;
+  } catch {
+    return null;
+  }
+}
+
+/** True when `meta` was addressed to `app`, or pushed to every studio by a sibling. */
+export function isBenchAssetForApp(meta: BenchAssetMeta, app: BenchAppId): boolean {
+  if (meta.toApp) return meta.toApp === app;
+  return meta.fromApp !== app;
 }
 
 /**
@@ -45,10 +74,14 @@ export function mountBenchTransferTray(
   const limit = opts.limit ?? 12;
   const title = opts.title ?? 'BRUTALBENCH TRANSFER TRAY';
   const useLabel = opts.useLabel ?? 'USE';
-  const emptyMessage =
+  const appName = findBenchApp(opts.currentApp)?.name ?? opts.currentApp.toUpperCase();
+  const emptyAllMessage =
     opts.emptyMessage ??
     'No shared assets on the BRUTALBENCH bus yet. Push a plate or recipe from any sibling studio.';
+  const emptyInboxMessage = `Nothing sent to ${appName} yet. Use SEND TO in a sibling studio, or switch to ALL to browse the shared shelf.`;
 
+  let scope: BenchTrayScope = readSavedTrayScope(opts.currentApp) ?? opts.scope ?? 'inbox';
+  let allItems: BenchAssetMeta[] = [];
   let items: BenchAssetMeta[] = [];
   let destroyed = false;
   let clearArmed = false;
@@ -69,7 +102,29 @@ export function mountBenchTransferTray(
     titleSpan.textContent = `${title} (${items.length})`;
     head.appendChild(titleSpan);
 
-    if (items.length > 0) {
+    const controls = document.createElement('div');
+    controls.className = 'bench-tray-controls';
+    head.appendChild(controls);
+
+    const scopeGroup = document.createElement('div');
+    scopeGroup.className = 'bench-tray-scope';
+    scopeGroup.setAttribute('role', 'group');
+    scopeGroup.setAttribute('aria-label', 'Tray contents');
+    for (const [value, label, hint] of [
+      ['inbox', 'FOR ME', `Assets sent to ${appName}`],
+      ['all', 'ALL', 'Everything on the shared Transfer Bus'],
+    ] as const) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.textContent = value === 'all' ? `${label} ${allItems.length}` : label;
+      btn.title = hint;
+      btn.setAttribute('aria-pressed', scope === value ? 'true' : 'false');
+      btn.addEventListener('click', () => setScope(value));
+      scopeGroup.appendChild(btn);
+    }
+    controls.appendChild(scopeGroup);
+
+    if (allItems.length > 0) {
       const clearBtn = document.createElement('button');
       clearBtn.type = 'button';
       clearBtn.className = 'bench-tray-clear';
@@ -93,7 +148,7 @@ export function mountBenchTransferTray(
         window.clearTimeout(clearArmTimer);
         void clearBenchAssets().then(() => refresh());
       });
-      head.appendChild(clearBtn);
+      controls.appendChild(clearBtn);
     }
 
     root.appendChild(head);
@@ -101,7 +156,7 @@ export function mountBenchTransferTray(
     if (items.length === 0) {
       const empty = document.createElement('div');
       empty.className = 'bench-tray-empty';
-      empty.textContent = emptyMessage;
+      empty.textContent = scope === 'inbox' ? emptyInboxMessage : emptyAllMessage;
       root.appendChild(empty);
       return;
     }
@@ -133,7 +188,10 @@ export function mountBenchTransferTray(
       ttl.title = meta.label;
       const sub = document.createElement('div');
       sub.className = 'bench-tray-meta';
-      sub.textContent = `${meta.fromApp.toUpperCase()} · ${meta.kind}`;
+      sub.textContent =
+        scope === 'all'
+          ? `${meta.fromApp.toUpperCase()} → ${meta.toApp ? meta.toApp.toUpperCase() : 'ANY'} · ${meta.kind}`
+          : `${meta.fromApp.toUpperCase()} · ${meta.kind}`;
       info.appendChild(ttl);
       info.appendChild(sub);
       row.appendChild(info);
@@ -176,9 +234,26 @@ export function mountBenchTransferTray(
     if (destroyed) return;
     const all = await listBenchAssetMeta();
     if (destroyed) return;
-    items = opts.filter ? all.filter(opts.filter) : all;
+    allItems = opts.filter ? all.filter(opts.filter) : all;
+    applyScope();
+  };
+
+  const applyScope = () => {
+    items = scope === 'inbox' ? allItems.filter((m) => isBenchAssetForApp(m, opts.currentApp)) : allItems;
     opts.onCountChange?.(items.length);
     render();
+  };
+
+  const setScope = (next: BenchTrayScope) => {
+    if (next === scope) return;
+    scope = next;
+    try {
+      window.localStorage.setItem(trayScopeKey(opts.currentApp), next);
+    } catch {
+      // Ignore storage errors
+    }
+    applyScope();
+    root.querySelector<HTMLButtonElement>('.bench-tray-scope [aria-pressed="true"]')?.focus();
   };
 
   // Coalesce bursts (e.g. a prune deleting several assets) into one IndexedDB read
@@ -207,6 +282,8 @@ export function mountBenchTransferTray(
   return {
     refresh,
     getCount: () => items.length,
+    getScope: () => scope,
+    setScope,
     destroy: () => {
       destroyed = true;
       window.clearTimeout(clearArmTimer);

@@ -310,8 +310,55 @@
   color: var(--ink-secondary);
 }
 
+.bench-tray-head > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bench-tray-controls {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 6px;
+}
+
+.bench-tray-scope {
+  display: flex;
+}
+
+.bench-tray-scope button {
+  padding: 2px 6px;
+  white-space: nowrap;
+  background: transparent;
+  border: 1px solid var(--border-hard);
+  color: var(--ink-muted);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.bench-tray-scope button + button {
+  border-left: 0;
+}
+
+.bench-tray-scope button:hover {
+  color: var(--ink-primary);
+  background: var(--bg-hover);
+}
+
+.bench-tray-scope button[aria-pressed='true'] {
+  color: var(--accent-void);
+  background: var(--accent-paper);
+  border-color: var(--accent-paper);
+}
+
 .bench-tray-clear {
   padding: 2px 6px;
+  white-space: nowrap;
   background: transparent;
   border: 1px solid var(--border-hard);
   color: var(--ink-muted);
@@ -405,6 +452,9 @@
   color: var(--ink-muted);
   text-transform: uppercase;
   letter-spacing: 0.06em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .bench-tray-use,
